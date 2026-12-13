@@ -114,13 +114,20 @@ curl -X POST http://localhost:8000/api/v1/query \
   <img src="https://raw.githubusercontent.com/devicons/devicon/master/icons/fastapi/fastapi-original.svg" alt="FastAPI" width="38" height="38"/>
   <img src="https://raw.githubusercontent.com/devicons/devicon/master/icons/redis/redis-original.svg" alt="Redis" width="38" height="38"/>
   <img src="https://raw.githubusercontent.com/devicons/devicon/master/icons/postgresql/postgresql-original.svg" alt="PostgreSQL / pgvector" width="38" height="38"/>
+## 👥 Team & License
+
+<p align="left">
+  <img src="https://img.shields.io/badge/Event-Trinity_International_College_(Pre--Hackathon)-22C55E?style=for-the-badge&logo=devpost&logoColor=white" alt="Trinity International College Pre-Hackathon" />
+  <img src="https://img.shields.io/badge/License-MIT-0F172A?style=for-the-badge" alt="MIT License" />
 </p>
 
-- **Frontend:** HTML5, CSS3 / Tailwind CSS, React / Next.js
-- **Backend & AI Pipeline:** Python FastAPI, Sentence Transformers, Gemini API
-- **Caching & Vector Storage:** Redis (L1 exact match) & Supabase PostgreSQL with `pgvector` (L2 semantic similarity)
+| Team Member | Role | Instagram |
+| :--- | :--- | :--- |
+| **Swastik Shakya** | Full-Stack / AI Architecture | `[@swastikranoutofideas](https://instagram.com/swastikranoutofideas)` |
+| **Nabeek Shrestha** | Backend & Caching Pipeline | `[@nabeek.13](https://instagram.com/nabeek.13)` |
+| **Amul Lamichhane** | Frontend & Telemetry UI | `[@aamul_lamichhane](https://instagram.com/aamul_lamichhane)` |
+| **Jason Tiwari** | Semantic Search & Evaluation | `[@Raded0head](https://instagram.com/Raded0head)` |
 
-## 👥 Team & License
-- **Built by:** [Your Name / Team Members] for **[Hackathon Name]**
-- **License:** Distributed under the MIT License.
-````[cite: 2]
+> Built with 💚 at **Trinity International College (Pre-Hackathon)** •
+
+
