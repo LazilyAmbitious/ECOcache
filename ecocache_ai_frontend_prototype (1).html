@@ -1,0 +1,1946 @@
+s<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EcoCache AI — Universal Semantic AI Caching Infrastructure</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            navy: {
+              950: '#070d19',
+              900: '#0f172a',
+              800: '#1e293b',
+              700: '#334155',
+            },
+            emerald: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-font-smoothing: antialiased;
+    }
+    .font-mono-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-emerald-100 selection:text-emerald-900">
+
+  <!-- =====================================================================
+       ROOT APP CONTAINER
+       Switches seamlessly between Marketing Landing Page and SaaS Dashboard
+  ====================================================================== -->
+  <div id="app" class="flex-1 flex flex-col"></div>
+
+  <!-- =====================================================================
+       REQUEST DETAIL DRAWER / MODAL
+  ====================================================================== -->
+  <div id="detailModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div id="detailBackdrop" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] transition-opacity"></div>
+    <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+      <div class="w-screen max-w-xl bg-white border-l border-slate-200 shadow-2xl flex flex-col h-full">
+        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
+          <div>
+            <span class="text-xs font-mono uppercase tracking-wider text-slate-500">Request Inspection</span>
+            <h3 id="modalTitle" class="text-base font-semibold text-slate-900 font-mono">REQ-0000</h3>
+          </div>
+          <button id="closeModalBtn" class="p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 transition" aria-label="Close detail panel">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div id="modalBody" class="p-6 overflow-y-auto flex-1 space-y-6 text-sm"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       NON-BLOCKING TOAST NOTIFICATION
+  ====================================================================== -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden items-center gap-2.5 px-4 py-3 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-lg border border-slate-700">
+    <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+    <span id="toastMsg">Notification</span>
+  </div>
+
+  <script>
+    /**
+     * =========================================================================
+     * 1. APPLICATION STATE & DEVELOPMENT FIXTURES
+     * Clearly flagged as demo fixtures so they are never mistaken for live
+     * production metrics before connecting the FastAPI backend.
+     * =========================================================================
+     */
+    const DEMO_FIXTURE_DATA = {
+      isDemoFixture: true,
+      overview: {
+        totalRequests: 48920,
+        cacheHits: 33460,
+        cacheMisses: 15460,
+        cacheHitRate: 68.4,
+        estimatedInferenceAvoided: 33460,
+        estimatedEnergyKwhSaved: 14.72, // Modeled estimate (~0.44 Wh/query avoided)
+        estimatedWaterLitersSaved: 38.48, // Modeled estimate (~1.15 mL/query avoided)
+      },
+      activitySeries: [
+        { label: '00:00', hits: 1420, misses: 780, latencyHit: 4.1, latencyMiss: 790 },
+        { label: '03:00', hits: 1180, misses: 610, latencyHit: 3.9, latencyMiss: 760 },
+        { label: '06:00', hits: 2150, misses: 1090, latencyHit: 4.4, latencyMiss: 820 },
+        { label: '09:00', hits: 4680, misses: 2140, latencyHit: 5.2, latencyMiss: 890 },
+        { label: '12:00', hits: 6420, misses: 2790, latencyHit: 5.8, latencyMiss: 940 },
+        { label: '15:00', hits: 7190, misses: 3010, latencyHit: 5.4, latencyMiss: 910 },
+        { label: '18:00', hits: 5890, misses: 2680, latencyHit: 4.8, latencyMiss: 850 },
+        { label: '21:00', hits: 4530, misses: 2360, latencyHit: 4.3, latencyMiss: 805 },
+      ],
+      analytics: {
+        totalCacheEntries: 19480,
+        redisEntries: 6840,
+        redisHitShare: 39.2,
+        redisAvgLatencyMs: 2.8,
+        semanticEntries: 12640,
+        semanticHitShare: 29.2,
+        semanticAvgLatencyMs: 18.4,
+        avgSimilarityScore: 0.942,
+        overallHitRate: 68.4,
+        overallMissRate: 31.6,
+        avgResponseTimeMs: 281.4,
+        similarityDistribution: [
+          { range: '0.98 - 1.00', count: 14210, tier: 'Exact / Near-Exact' },
+          { range: '0.94 - 0.97', count: 11480, tier: 'High Semantic Match' },
+          { range: '0.90 - 0.93', count: 7770, tier: 'Threshold Semantic Match' },
+          { range: '< 0.90 (Miss)', count: 15460, tier: 'Forwarded to Gemini' },
+        ]
+      },
+      environmentalHistory: [
+        { day: 'Mon', energyWh: 1820, waterMl: 4760, avoidedCalls: 4136 },
+        { day: 'Tue', energyWh: 2040, waterMl: 5330, avoidedCalls: 4636 },
+        { day: 'Wed', energyWh: 1960, waterMl: 5120, avoidedCalls: 4454 },
+        { day: 'Thu', energyWh: 2290, waterMl: 5985, avoidedCalls: 5204 },
+        { day: 'Fri', energyWh: 2480, waterMl: 6480, avoidedCalls: 5636 },
+        { day: 'Sat', energyWh: 1990, waterMl: 5200, avoidedCalls: 4522 },
+        { day: 'Sun', energyWh: 2140, waterMl: 5605, avoidedCalls: 4872 },
+      ],
+      requests: [
+        {
+          id: 'req_98f4a21c',
+          prompt: 'Summarize the Q3 enterprise SLA uptime guarantees and escalation windows.',
+          status: 'HIT',
+          tier: 'PGVECTOR_SEMANTIC',
+          similarity: 0.964,
+          provider: 'EcoCache',
+          latencyMs: 16,
+          timestamp: '2026-12-13 13:21:08',
+          estEnergyWh: 0.44,
+          estWaterMl: 1.15,
+          responsePreview: 'Enterprise SLA guarantees 99.95% monthly uptime. Severity-1 incidents receive a 15-minute initial engineering response with continuous 30-minute status updates.',
+          metadata: { embedding_model: 'all-MiniLM-L6-v2', vector_index: 'hnsw_cosine', cache_ttl_sec: 86400, is_demo_fixture: true }
+        },
+        {
+          id: 'req_98f4a19b',
+          prompt: 'How do I configure Redis eviction policy to allkeys-lru in production?',
+          status: 'HIT',
+          tier: 'REDIS_EXACT',
+          similarity: 1.000,
+          provider: 'EcoCache',
+          latencyMs: 3,
+          timestamp: '2026-12-13 13:19:42',
+          estEnergyWh: 0.44,
+          estWaterMl: 1.15,
+          responsePreview: 'Set `maxmemory-policy allkeys-lru` in redis.conf or run `CONFIG SET maxmemory-policy allkeys-lru` via redis-cli alongside an explicit `maxmemory` ceiling.',
+          metadata: { cache_key_hash: 'sha256:7d91e4...c10a', tier: 'L1_REDIS', cache_ttl_sec: 43200, is_demo_fixture: true }
+        },
+        {
+          id: 'req_98f4a14d',
+          prompt: 'Generate a PostgreSQL migration adding an HNSW cosine index on prompt_embeddings.',
+          status: 'MISS',
+          tier: 'NONE',
+          similarity: 0.781,
+          provider: 'Gemini',
+          latencyMs: 842,
+          timestamp: '2026-12-13 13:17:15',
+          estEnergyWh: 0,
+          estWaterMl: 0,
+          responsePreview: 'CREATE INDEX CONCURRENTLY idx_prompt_embeddings_hnsw ON cache_entries USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64);',
+          metadata: { model: 'gemini-2.5-flash', highest_similarity_seen: 0.781, threshold: 0.90, stored_in_cache: true, is_demo_fixture: true }
+        },
+        {
+          id: 'req_98f4a08e',
+          prompt: 'What are the key differences between cosine distance and L2 distance in pgvector?',
+          status: 'HIT',
+          tier: 'PGVECTOR_SEMANTIC',
+          similarity: 0.938,
+          provider: 'EcoCache',
+          latencyMs: 19,
+          timestamp: '2026-12-13 13:14:51',
+          estEnergyWh: 0.44,
+          estWaterMl: 1.15,
+          responsePreview: 'Cosine distance (<=>) measures angular orientation independent of vector magnitude, making it ideal for normalized Sentence Transformer embeddings, whereas L2 (<->) measures Euclidean magnitude.',
+          metadata: { embedding_model: 'all-MiniLM-L6-v2', vector_index: 'hnsw_cosine', threshold: 0.90, is_demo_fixture: true }
+        },
+        {
+          id: 'req_98f4a02a',
+          prompt: 'Draft a customer-facing incident postmortem template for API latency spikes.',
+          status: 'MISS',
+          tier: 'NONE',
+          similarity: 0.812,
+          provider: 'Gemini',
+          latencyMs: 915,
+          timestamp: '2026-12-13 13:11:04',
+          estEnergyWh: 0,
+          estWaterMl: 0,
+          responsePreview: '## Incident Summary\n- **Date & Duration:** ...\n- **Impact:** Elevated p95 gateway latency.\n- **Root Cause:** Connection pool saturation...',
+          metadata: { model: 'gemini-2.5-flash', highest_similarity_seen: 0.812, threshold: 0.90, stored_in_cache: true, is_demo_fixture: true }
+        },
+        {
+          id: 'req_98f49f7c',
+          prompt: 'Explain semantic caching benefits for high-volume customer support bots.',
+          status: 'HIT',
+          tier: 'PGVECTOR_SEMANTIC',
+          similarity: 0.951,
+          provider: 'EcoCache',
+          latencyMs: 14,
+          timestamp: '2026-12-13 13:08:29',
+          estEnergyWh: 0.44,
+          estWaterMl: 1.15,
+          responsePreview: 'Semantic caching recognizes paraphrased user questions using dense vector embeddings, resolving repetitive inquiries in <20ms without redundant LLM token generation.',
+          metadata: { embedding_model: 'all-MiniLM-L6-v2', vector_index: 'hnsw_cosine', is_demo_fixture: true }
+        },
+        {
+          id: 'req_98f49e91',
+          prompt: 'Show FastAPI dependency injection pattern for database session lifecycle.',
+          status: 'HIT',
+          tier: 'REDIS_EXACT',
+          similarity: 1.000,
+          provider: 'EcoCache',
+          latencyMs: 2,
+          timestamp: '2026-12-13 13:04:12',
+          estEnergyWh: 0.44,
+          estWaterMl: 1.15,
+          responsePreview: 'Define an async generator `async def get_db():` yielding an AsyncSession inside a `try / finally` block and inject it via `Depends(get_db)`.',
+          metadata: { cache_key_hash: 'sha256:14b8a9...92f0', tier: 'L1_REDIS', is_demo_fixture: true }
+        },
+        {
+          id: 'req_98f49d55',
+          prompt: 'Write a regex to validate ISO-8601 UTC timestamps with millisecond precision.',
+          status: 'MISS',
+          tier: 'NONE',
+          similarity: 0.744,
+          provider: 'Gemini',
+          latencyMs: 768,
+          timestamp: '2026-12-13 12:59:47',
+          estEnergyWh: 0,
+          estWaterMl: 0,
+          responsePreview: '^\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z$',
+          metadata: { model: 'gemini-2.5-flash', highest_similarity_seen: 0.744, threshold: 0.90, stored_in_cache: true, is_demo_fixture: true }
+        }
+      ]
+    };
+
+    const state = {
+      view: 'landing', // 'landing' | 'dashboard'
+      activeTab: 'overview', // 'overview' | 'analytics' | 'requests' | 'environmental' | 'playground' | 'settings'
+      mobileSidebarOpen: false,
+      archStep: 1, // Interactive architecture flow step on landing page (0..3)
+      // Request History filters
+      reqSearch: '',
+      reqStatusFilter: 'ALL',
+      reqProviderFilter: 'ALL',
+      reqSortBy: 'timestamp_desc',
+      reqPage: 1,
+      reqPerPage: 5,
+      // Playground state
+      playgroundPrompt: 'Explain how semantic AI caching reduces redundant LLM inference.',
+      playgroundEndpointPath: '/api/v1/query',
+      playgroundMode: 'fixture', // 'live' | 'fixture'
+      playgroundLoading: false,
+      playgroundError: null,
+      playgroundResult: null,
+      // Settings state
+      apiBaseUrl: 'http://localhost:8000',
+      similarityThreshold: 0.90,
+      compactTables: false,
+      showDemoBanner: true,
+    };
+
+    /**
+     * =========================================================================
+     * 2. HELPER UTILITIES & SVG ICON LIBRARY
+     * =========================================================================
+     */
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      const toastMsg = document.getElementById('toastMsg');
+      toastMsg.textContent = message;
+      toast.classList.remove('hidden');
+      toast.classList.add('flex');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+        toast.classList.remove('flex');
+      }, 2800);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    const Icons = {
+      logo: `<svg class="w-5 h-5 text-emerald-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v3m0 12v3M3 12h3m12 0h3m-3.636-6.364-2.121 2.121m-6.486 6.486-2.121 2.121m0-10.728 2.121 2.121m6.486 6.486 2.121 2.121"/><circle cx="12" cy="12" r="4" class="fill-emerald-500/15"/></svg>`,
+      overview: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>`,
+      analytics: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3v18h18M7 16l4-4 4 4 5-6"/></svg>`,
+      requests: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/></svg>`,
+      leaf: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>`,
+      terminal: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>`,
+      settings: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>`,
+      arrowRight: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6 6 6-6 6"/></svg>`,
+      bolt: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>`,
+      database: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>`,
+      info: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path stroke-linecap="round" d="M12 16v-4m0-4h.01"/></svg>`,
+      menu: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M4 6h16M4 12h16M4 18h16"/></svg>`,
+    };
+
+    /**
+     * =========================================================================
+     * 3. REQUEST DETAIL MODAL HANDLER
+     * =========================================================================
+     */
+    function openRequestModal(reqId) {
+      const item = DEMO_FIXTURE_DATA.requests.find(r => r.id === reqId);
+      if (!item) return;
+
+      const modal = document.getElementById('detailModal');
+      const title = document.getElementById('modalTitle');
+      const body = document.getElementById('modalBody');
+
+      title.textContent = item.id;
+      const isHit = item.status === 'HIT';
+
+      body.innerHTML = `
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${isHit ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-700 border border-slate-200'}">
+            <span class="w-1.5 h-1.5 rounded-full ${isHit ? 'bg-emerald-500' : 'bg-slate-500'}"></span>
+            CACHE ${item.status}
+          </span>
+          <span class="px-2.5 py-1 rounded-full text-xs font-mono bg-slate-100 text-slate-700 border border-slate-200">
+            ${escapeHtml(item.tier)}
+          </span>
+          <span class="px-2.5 py-1 rounded-full text-xs font-mono bg-slate-900 text-white">
+            ${item.latencyMs} ms
+          </span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60">
+            <div class="text-xs text-slate-500">Provider Source</div>
+            <div class="mt-1 font-semibold text-slate-900">${escapeHtml(item.provider)}</div>
+          </div>
+          <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60">
+            <div class="text-xs text-slate-500">Cosine Similarity</div>
+            <div class="mt-1 font-semibold font-mono-num text-slate-900">${item.similarity.toFixed(3)}</div>
+          </div>
+          <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60">
+            <div class="text-xs text-slate-500">Est. Energy Avoided</div>
+            <div class="mt-1 font-semibold font-mono-num text-emerald-700">${isHit ? item.estEnergyWh.toFixed(2) + ' Wh (Est.)' : '0.00 Wh'}</div>
+          </div>
+          <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60">
+            <div class="text-xs text-slate-500">Est. Water Avoided</div>
+            <div class="mt-1 font-semibold font-mono-num text-emerald-700">${isHit ? item.estWaterMl.toFixed(2) + ' mL (Est.)' : '0.00 mL'}</div>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">User Prompt</label>
+          <div class="p-3.5 rounded-xl border border-slate-200 bg-white text-slate-800 leading-relaxed">
+            ${escapeHtml(item.prompt)}
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">Returned Response Preview</label>
+          <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 font-mono text-xs leading-relaxed whitespace-pre-wrap">${escapeHtml(item.responsePreview)}</div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">Gateway Metadata (JSON)</label>
+          <pre class="p-3.5 rounded-xl bg-slate-900 text-emerald-300 font-mono text-xs overflow-x-auto leading-relaxed">${escapeHtml(JSON.stringify(item.metadata, null, 2))}</pre>
+        </div>
+      `;
+
+      modal.classList.remove('hidden');
+    }
+
+    function closeRequestModal() {
+      document.getElementById('detailModal').classList.add('hidden');
+    }
+
+    document.getElementById('closeModalBtn').addEventListener('click', closeRequestModal);
+    document.getElementById('detailBackdrop').addEventListener('click', closeRequestModal);
+
+    /**
+     * =========================================================================
+     * 4. LANDING PAGE RENDERER
+     * =========================================================================
+     */
+    function renderLandingPage() {
+      const archSteps = [
+        {
+          title: '1. Request Interception',
+          badge: 'FastAPI Gateway',
+          latency: '~1 ms',
+          desc: 'Incoming AI prompts hit the EcoCache FastAPI gateway before touching external LLM inference endpoints.',
+          highlight: 'Incoming prompt normalized & hashed for L1 lookup.'
+        },
+        {
+          title: '2. Exact Match Lookup',
+          badge: 'Tier 1: Redis Cache',
+          latency: '~2.8 ms',
+          desc: 'Deterministic SHA-256 prompt keys are checked in Redis memory for instantaneous sub-5ms responses.',
+          highlight: 'Zero embedding compute required on exact repeat prompts.'
+        },
+        {
+          title: '3. Semantic Vector Search',
+          badge: 'Tier 2: pgvector + Embeddings',
+          latency: '~18 ms',
+          desc: 'Sentence Transformers encode the prompt into a dense vector and query Supabase pgvector via HNSW cosine similarity.',
+          highlight: 'Matches paraphrased prompts above threshold (e.g., ≥ 0.90).'
+        },
+        {
+          title: '4. Gemini Fallback & Impact Accounting',
+          badge: 'Provider + Estimator',
+          latency: '~840 ms (Miss)',
+          desc: 'Only cache misses invoke Gemini API. Responses are stored for future reuse, and avoided hits log estimated Wh & mL saved.',
+          highlight: 'Every subsequent semantic hit avoids a full LLM inference cycle.'
+        }
+      ];
+
+      const currentStep = archSteps[state.archStep];
+
+      return `
+        <!-- Top Navigation Bar -->
+        <header class="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-slate-200">
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-lg bg-slate-900 flex items-center justify-center shadow-sm">
+                ${Icons.logo}
+              </div>
+              <span class="font-bold text-slate-900 tracking-tight text-lg">EcoCache <span class="text-emerald-600">AI</span></span>
+              <span class="hidden sm:inline-block ml-2 px-2 py-0.5 text-[11px] font-mono font-medium rounded-md bg-slate-100 text-slate-600 border border-slate-200">v0.9 Frontend</span>
+            </div>
+
+            <nav class="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600">
+              <a href="#how-it-works" class="hover:text-slate-900 transition">How It Works</a>
+              <a href="#sustainability" class="hover:text-slate-900 transition">Sustainability</a>
+              <a href="#architecture" class="hover:text-slate-900 transition">Stack</a>
+              <button data-nav-dashboard="playground" class="hover:text-emerald-600 transition">API Playground</button>
+            </nav>
+
+            <div class="flex items-center gap-3">
+              <button data-nav-dashboard="overview" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium shadow-sm transition">
+                <span>Explore Dashboard</span>
+                ${Icons.arrowRight}
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <!-- Hero Section -->
+        <main class="flex-1">
+          <section class="bg-white border-b border-slate-200">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24">
+              <div class="grid lg:grid-cols-12 gap-12 items-center">
+                <div class="lg:col-span-7 space-y-6">
+                  <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-medium">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    Universal Semantic AI Caching Infrastructure
+                  </div>
+
+                  <h1 class="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-slate-900 leading-[1.1]">
+                    Make Every AI Request Count.
+                  </h1>
+
+                  <p class="text-base sm:text-lg text-slate-600 max-w-2xl leading-relaxed">
+                    EcoCache AI sits between your applications and Gemini—resolving exact prompts via Redis and semantically similar queries via <span class="font-mono text-sm text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded">pgvector</span> to cut latency, reduce API overhead, and avoid unnecessary inference energy and water consumption.
+                  </p>
+
+                  <div class="flex flex-wrap items-center gap-3 pt-2">
+                    <button data-nav-dashboard="overview" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-sm shadow-sm transition">
+                      <span>Explore Dashboard</span>
+                      ${Icons.arrowRight}
+                    </button>
+                    <a href="#how-it-works" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-medium text-sm transition">
+                      <span>How It Works</span>
+                    </a>
+                  </div>
+
+                  <div class="pt-4 grid grid-cols-3 gap-4 max-w-lg border-t border-slate-100">
+                    <div>
+                      <div class="text-xl sm:text-2xl font-bold font-mono-num text-slate-900">&lt; 5 ms</div>
+                      <div class="text-xs text-slate-500 mt-0.5">Redis L1 Exact Hit</div>
+                    </div>
+                    <div>
+                      <div class="text-xl sm:text-2xl font-bold font-mono-num text-slate-900">~18 ms</div>
+                      <div class="text-xs text-slate-500 mt-0.5">pgvector Semantic Hit</div>
+                    </div>
+                    <div>
+                      <div class="text-xl sm:text-2xl font-bold font-mono-num text-emerald-600">Est. Savings</div>
+                      <div class="text-xs text-slate-500 mt-0.5">Modeled Wh &amp; mL Tracked</div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Interactive Architecture Flow Card -->
+                <div class="lg:col-span-5">
+                  <div class="rounded-2xl border border-slate-200 bg-slate-50 p-5 sm:p-6 shadow-sm">
+                    <div class="flex items-center justify-between pb-4 border-b border-slate-200">
+                      <div>
+                        <span class="text-xs font-mono uppercase tracking-wider text-slate-500">Interactive Pipeline</span>
+                        <h2 class="text-sm font-semibold text-slate-900">Request Resolution Flow</h2>
+                      </div>
+                      <span class="text-xs font-mono px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600">Click stage</span>
+                    </div>
+
+                    <div class="mt-4 space-y-2.5">
+                      ${archSteps.map((step, idx) => {
+                        const active = state.archStep === idx;
+                        return `
+                          <button data-arch-step="${idx}" class="w-full text-left p-3.5 rounded-xl border transition flex items-center justify-between ${active ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-white text-slate-800 border-slate-200 hover:border-slate-300'}">
+                            <div>
+                              <div class="text-xs font-mono ${active ? 'text-emerald-400' : 'text-slate-500'}">${step.badge}</div>
+                              <div class="text-sm font-semibold mt-0.5">${step.title}</div>
+                            </div>
+                            <span class="text-xs font-mono-num px-2 py-1 rounded ${active ? 'bg-slate-800 text-emerald-300' : 'bg-slate-100 text-slate-600'}">${step.latency}</span>
+                          </button>
+                        `;
+                      }).join('')}
+                    </div>
+
+                    <div class="mt-4 p-4 rounded-xl bg-white border border-slate-200">
+                      <p class="text-xs text-slate-600 leading-relaxed">${currentStep.desc}</p>
+                      <div class="mt-2.5 pt-2.5 border-t border-slate-100 flex items-center gap-2 text-xs font-medium text-emerald-700">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                        <span>${currentStep.highlight}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- How Caching Works Section -->
+          <section id="how-it-works" class="py-16 sm:py-20 bg-slate-50 border-b border-slate-200">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+              <div class="max-w-2xl">
+                <span class="text-xs font-mono uppercase tracking-wider text-emerald-600 font-semibold">Two-Tier Caching Engine</span>
+                <h2 class="mt-2 text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">How EcoCache AI Works</h2>
+                <p class="mt-3 text-slate-600 text-sm sm:text-base leading-relaxed">
+                  Traditional key-value caches fail whenever users rephrase the same question. EcoCache AI pairs deterministic memory lookup with semantic vector similarity.
+                </p>
+              </div>
+
+              <div class="mt-10 grid md:grid-cols-3 gap-6">
+                <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm">
+                  <div class="w-9 h-9 rounded-lg bg-slate-900 text-white font-mono text-sm font-semibold flex items-center justify-center">01</div>
+                  <h3 class="mt-4 text-base font-semibold text-slate-900">L1 Exact Match (Redis)</h3>
+                  <p class="mt-2 text-sm text-slate-600 leading-relaxed">
+                    Normalized prompts are hashed and checked in Redis in-memory storage. Identical queries return immediately in under 5 milliseconds without generating embeddings.
+                  </p>
+                </div>
+
+                <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm">
+                  <div class="w-9 h-9 rounded-lg bg-emerald-600 text-white font-mono text-sm font-semibold flex items-center justify-center">02</div>
+                  <h3 class="mt-4 text-base font-semibold text-slate-900">L2 Semantic Search (pgvector)</h3>
+                  <p class="mt-2 text-sm text-slate-600 leading-relaxed">
+                    On L1 miss, Sentence Transformers embed the prompt and query Supabase PostgreSQL with <span class="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">pgvector</span>. If cosine similarity exceeds the threshold, the cached answer is reused.
+                  </p>
+                </div>
+
+                <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm">
+                  <div class="w-9 h-9 rounded-lg bg-slate-900 text-emerald-400 font-mono text-sm font-semibold flex items-center justify-center">03</div>
+                  <h3 class="mt-4 text-base font-semibold text-slate-900">Gemini Fallback &amp; Reuse</h3>
+                  <p class="mt-2 text-sm text-slate-600 leading-relaxed">
+                    Only novel prompts reach Gemini API. Eligible responses are indexed back into Redis and pgvector while logging estimated inference energy and water avoided.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Environmental Sustainability Section -->
+          <section id="sustainability" class="py-16 sm:py-20 bg-white border-b border-slate-200">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+              <div class="rounded-2xl bg-slate-900 text-white p-8 sm:p-10 lg:p-12 border border-slate-800">
+                <div class="grid lg:grid-cols-12 gap-8 items-center">
+                  <div class="lg:col-span-7 space-y-4">
+                    <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-medium">
+                      ${Icons.leaf}
+                      <span>Transparent Sustainability Accounting</span>
+                    </div>
+                    <h2 class="text-2xl sm:text-3xl font-bold tracking-tight">
+                      Quantifying Avoided Compute Without Greenwashing
+                    </h2>
+                    <p class="text-slate-300 text-sm sm:text-base leading-relaxed">
+                      Every cache hit avoids a full foundation-model inference pass. EcoCache AI tracks avoided inference calls and computes <strong class="text-white font-semibold">estimated</strong> watt-hours (Wh) and cooling water (mL) avoided using documented per-request intensity factors—never misrepresented as direct physical meter readings.
+                    </p>
+                    <div class="pt-2">
+                      <button data-nav-dashboard="environmental" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium transition">
+                        <span>View Environmental Impact Methodology</span>
+                        ${Icons.arrowRight}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="lg:col-span-5 grid sm:grid-cols-2 gap-4">
+                    <div class="p-5 rounded-xl bg-slate-800/80 border border-slate-700">
+                      <div class="text-xs font-mono text-slate-400">ESTIMATED ENERGY</div>
+                      <div class="mt-2 text-2xl font-bold font-mono-num text-emerald-400">~0.44 Wh</div>
+                      <div class="mt-1 text-xs text-slate-400">Modeled estimate avoided per cached inference call</div>
+                    </div>
+                    <div class="p-5 rounded-xl bg-slate-800/80 border border-slate-700">
+                      <div class="text-xs font-mono text-slate-400">ESTIMATED WATER</div>
+                      <div class="mt-2 text-2xl font-bold font-mono-num text-emerald-400">~1.15 mL</div>
+                      <div class="mt-1 text-xs text-slate-400">Modeled data-center cooling estimate per hit</div>
+                    </div>
+                    <div class="sm:col-span-2 p-4 rounded-xl bg-slate-950/60 border border-slate-800 text-xs text-slate-400 leading-relaxed">
+                      <span class="text-slate-200 font-medium">Disclosure:</span> Environmental figures across EcoCache AI are engineering estimates derived from published LLM inference benchmarks and cache hit counts.
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Technology Stack Section -->
+          <section id="architecture" class="py-16 bg-slate-50">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+              <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+                <div>
+                  <span class="text-xs font-mono uppercase tracking-wider text-slate-500 font-semibold">Integrated Architecture</span>
+                  <h2 class="mt-1 text-2xl font-bold text-slate-900">Production Technology Stack</h2>
+                </div>
+                <button data-nav-dashboard="playground" class="text-sm font-medium text-emerald-700 hover:text-emerald-800 inline-flex items-center gap-1.5">
+                  <span>Test in API Playground</span>
+                  ${Icons.arrowRight}
+                </button>
+              </div>
+
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                ${[
+                  { name: 'Next.js & React', role: 'App Router Frontend', tag: 'Frontend' },
+                  { name: 'TypeScript & Tailwind', role: 'Type-Safe UI System', tag: 'Frontend' },
+                  { name: 'Python FastAPI', role: 'Async Cache Gateway', tag: 'Backend' },
+                  { name: 'Redis', role: 'Sub-5ms L1 Exact Cache', tag: 'Cache Tier 1' },
+                  { name: 'Supabase pgvector', role: 'HNSW Vector Similarity', tag: 'Cache Tier 2' },
+                  { name: 'Sentence Transformers', role: 'Dense Prompt Embeddings', tag: 'NLP' },
+                  { name: 'Gemini API', role: 'Primary LLM Provider', tag: 'Inference' },
+                  { name: 'Impact Estimator', role: 'Modeled Wh / mL Ledger', tag: 'Telemetry' },
+                ].map(item => `
+                  <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm">
+                    <span class="inline-block text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-600">${item.tag}</span>
+                    <div class="mt-2.5 font-semibold text-sm text-slate-900">${item.name}</div>
+                    <div class="mt-0.5 text-xs text-slate-500">${item.role}</div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </section>
+        </main>
+
+        <!-- Footer -->
+        <footer class="bg-white border-t border-slate-200 py-8">
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
+            <div class="flex items-center gap-2">
+              ${Icons.logo}
+              <span class="font-semibold text-slate-800">EcoCache AI</span>
+              <span>— Universal Semantic AI Caching Infrastructure</span>
+            </div>
+            <div class="flex items-center gap-5">
+              <button data-nav-dashboard="overview" class="hover:text-slate-900">Dashboard</button>
+              <button data-nav-dashboard="environmental" class="hover:text-slate-900">Methodology</button>
+              <button data-nav-dashboard="settings" class="hover:text-slate-900">Backend Config</button>
+            </div>
+          </div>
+        </footer>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * 5. DASHBOARD SHELL & TAB VIEWS
+     * =========================================================================
+     */
+    function renderDashboardShell() {
+      const navItems = [
+        { id: 'overview', label: 'Overview', icon: Icons.overview },
+        { id: 'analytics', label: 'Cache Analytics', icon: Icons.analytics },
+        { id: 'requests', label: 'Request History', icon: Icons.requests },
+        { id: 'environmental', label: 'Environmental Impact', icon: Icons.leaf },
+        { id: 'playground', label: 'API Playground', icon: Icons.terminal },
+        { id: 'settings', label: 'Settings', icon: Icons.settings },
+      ];
+
+      const tabTitles = {
+        overview: { title: 'System Overview', sub: 'Real-time cache efficiency, latency reduction, and estimated environmental savings.' },
+        analytics: { title: 'Cache Analytics', sub: 'Two-tier Redis exact cache and Supabase pgvector semantic similarity telemetry.' },
+        requests: { title: 'Request History', sub: 'Inspect individual AI gateway requests, similarity scores, and cache resolution paths.' },
+        environmental: { title: 'Environmental Impact (Estimated)', sub: 'Modeled energy and water savings derived from avoided LLM inference calls.' },
+        playground: { title: 'API Playground', sub: 'Send prompts to the FastAPI gateway or preview fixture behavior.' },
+        settings: { title: 'Gateway & Frontend Settings', sub: 'Configure backend endpoint URL, connection diagnostics, and UI preferences.' },
+      };
+
+      const currentMeta = tabTitles[state.activeTab] || tabTitles.overview;
+
+      let tabContent = '';
+      if (state.activeTab === 'overview') tabContent = renderOverviewTab();
+      else if (state.activeTab === 'analytics') tabContent = renderAnalyticsTab();
+      else if (state.activeTab === 'requests') tabContent = renderRequestsTab();
+      else if (state.activeTab === 'environmental') tabContent = renderEnvironmentalTab();
+      else if (state.activeTab === 'playground') tabContent = renderPlaygroundTab();
+      else if (state.activeTab === 'settings') tabContent = renderSettingsTab();
+
+      return `
+        <div class="min-h-screen flex bg-slate-50">
+          <!-- Mobile Sidebar Backdrop -->
+          ${state.mobileSidebarOpen ? `<div id="mobileSidebarBackdrop" class="fixed inset-0 z-30 bg-slate-900/50 lg:hidden"></div>` : ''}
+
+          <!-- Sidebar Navigation -->
+          <aside class="fixed inset-y-0 left-0 z-40 w-64 bg-slate-900 text-slate-300 flex flex-col border-r border-slate-800 transform transition-transform duration-200 lg:translate-x-0 lg:static lg:inset-auto ${state.mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'}">
+            <div class="h-16 px-5 flex items-center justify-between border-b border-slate-800">
+              <button data-nav-landing="true" class="flex items-center gap-2.5 text-left">
+                <div class="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center">
+                  ${Icons.logo}
+                </div>
+                <div>
+                  <div class="text-sm font-bold text-white tracking-tight">EcoCache <span class="text-emerald-400">AI</span></div>
+                  <div class="text-[10px] font-mono text-slate-400">Semantic Gateway</div>
+                </div>
+              </button>
+            </div>
+
+            <div class="px-3 py-4 flex-1 space-y-1 overflow-y-auto">
+              <div class="px-3 pb-2 text-[10px] font-mono uppercase tracking-wider text-slate-500">Platform</div>
+              ${navItems.map(item => {
+                const active = state.activeTab === item.id;
+                return `
+                  <button data-tab="${item.id}" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${active ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'}">
+                    ${item.icon}
+                    <span>${item.label}</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+
+            <div class="p-4 border-t border-slate-800 space-y-3">
+              <div class="p-3 rounded-xl bg-slate-800/70 border border-slate-700/80">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="text-slate-400">Gateway Target</span>
+                  <span class="inline-flex items-center gap-1 text-amber-300 font-mono text-[11px]">
+                    <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>Fixture
+                  </span>
+                </div>
+                <div class="mt-1 font-mono text-[11px] text-slate-300 truncate">${escapeHtml(state.apiBaseUrl)}</div>
+              </div>
+              <button data-nav-landing="true" class="w-full py-2 px-3 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs font-medium text-slate-300 transition">
+                ← Back to Landing Page
+              </button>
+            </div>
+          </aside>
+
+          <!-- Main Content Area -->
+          <div class="flex-1 flex flex-col min-w-0">
+            <!-- Top Header -->
+            <header class="sticky top-0 z-20 h-16 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+              <div class="flex items-center gap-3 min-w-0">
+                <button id="openMobileSidebarBtn" class="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100" aria-label="Open menu">
+                  ${Icons.menu}
+                </button>
+                <div class="truncate">
+                  <h1 class="text-base sm:text-lg font-semibold text-slate-900 truncate">${currentMeta.title}</h1>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2.5 shrink-0">
+                ${state.showDemoBanner ? `
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200" title="Displayed metrics are temporary development fixtures until connected to FastAPI">
+                    <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                    <span class="hidden sm:inline">Demo Fixture Data</span>
+                    <span class="sm:hidden">Demo</span>
+                  </span>
+                ` : ''}
+                <button data-tab="playground" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition">
+                  Test Prompt
+                </button>
+              </div>
+            </header>
+
+            <!-- Page Subheader & Content -->
+            <main class="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <p class="text-sm text-slate-600">${currentMeta.sub}</p>
+                <span class="text-xs font-mono text-slate-400">Threshold: ≥ ${state.similarityThreshold.toFixed(2)}</span>
+              </div>
+
+              ${tabContent}
+            </main>
+          </div>
+        </div>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * 6. TAB 1: OVERVIEW DASHBOARD
+     * =========================================================================
+     */
+    function renderOverviewTab() {
+      const d = DEMO_FIXTURE_DATA.overview;
+      const series = DEMO_FIXTURE_DATA.activitySeries;
+      const maxTotal = Math.max(...series.map(s => s.hits + s.misses));
+
+      const kpiCards = [
+        { label: 'Total AI Requests', value: d.totalRequests.toLocaleString(), sub: 'Intercepted by gateway', accent: 'text-slate-900' },
+        { label: 'Cache Hits', value: d.cacheHits.toLocaleString(), sub: 'Redis + pgvector reuse', accent: 'text-emerald-600' },
+        { label: 'Cache Misses', value: d.cacheMisses.toLocaleString(), sub: 'Forwarded to Gemini', accent: 'text-slate-700' },
+        { label: 'Cache Hit Rate', value: `${d.cacheHitRate.toFixed(1)}%`, sub: 'Combined L1 + L2 rate', accent: 'text-emerald-600' },
+        { label: 'Est. Inference Avoided', value: d.estimatedInferenceAvoided.toLocaleString(), sub: 'Estimate · LLM calls skipped', accent: 'text-slate-900', isEst: true },
+        { label: 'Est. Energy Saved', value: `${d.estimatedEnergyKwhSaved.toFixed(2)} kWh`, sub: 'Estimate · ~0.44 Wh/hit', accent: 'text-emerald-700', isEst: true },
+        { label: 'Est. Water Saved', value: `${d.estimatedWaterLitersSaved.toFixed(2)} L`, sub: 'Estimate · ~1.15 mL/hit', accent: 'text-emerald-700', isEst: true },
+      ];
+
+      return `
+        <!-- 7 Overview KPI Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          ${kpiCards.map(card => `
+            <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col justify-between">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-medium text-slate-500">${card.label}</span>
+                ${card.isEst ? `<span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Estimate</span>` : ''}
+              </div>
+              <div class="mt-3 text-2xl font-bold font-mono-num ${card.accent}">${card.value}</div>
+              <div class="mt-1.5 text-xs text-slate-400">${card.sub}</div>
+            </div>
+          `).join('')}
+        </div>
+
+        <!-- Charts Row: AI Request Activity + Cache Hit vs Miss Breakdown -->
+        <div class="grid lg:grid-cols-12 gap-6">
+          <!-- Activity Stacked Bar Chart -->
+          <div class="lg:col-span-8 p-6 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-6">
+              <div>
+                <h2 class="text-sm font-semibold text-slate-900">AI Request Activity (24h Window)</h2>
+                <p class="text-xs text-slate-500">Cache hits vs. Gemini provider misses across time buckets</p>
+              </div>
+              <div class="flex items-center gap-4 text-xs">
+                <span class="inline-flex items-center gap-1.5 text-slate-600"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span>Cache Hits</span>
+                <span class="inline-flex items-center gap-1.5 text-slate-600"><span class="w-2.5 h-2.5 rounded-sm bg-slate-800"></span>Cache Misses</span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-8 gap-2 sm:gap-4 items-end h-52 pt-4 px-1 border-b border-slate-200">
+              ${series.map(bucket => {
+                const hitPct = Math.round((bucket.hits / maxTotal) * 100);
+                const missPct = Math.round((bucket.misses / maxTotal) * 100);
+                return `
+                  <div class="flex flex-col items-center h-full justify-end group">
+                    <div class="w-full max-w-[38px] flex flex-col justify-end rounded-t-md overflow-hidden transition-all" style="height: ${hitPct + missPct}%">
+                      <div class="bg-slate-800 w-full transition-all" style="height: ${(missPct / (hitPct + missPct)) * 100}%" title="Misses: ${bucket.misses}"></div>
+                      <div class="bg-emerald-500 w-full transition-all" style="height: ${(hitPct / (hitPct + missPct)) * 100}%" title="Hits: ${bucket.hits}"></div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+            <div class="grid grid-cols-8 gap-2 sm:gap-4 pt-2 text-center">
+              ${series.map(b => `<span class="text-[11px] font-mono text-slate-500">${b.label}</span>`).join('')}
+            </div>
+          </div>
+
+          <!-- Cache Hit vs Miss & Environmental Summary -->
+          <div class="lg:col-span-4 flex flex-col gap-6">
+            <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm flex-1">
+              <h2 class="text-sm font-semibold text-slate-900">Cache Performance Ratio</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Distribution across L1 Redis, L2 pgvector &amp; Gemini</p>
+
+              <div class="mt-5 space-y-4">
+                <div>
+                  <div class="flex justify-between text-xs font-medium mb-1.5">
+                    <span class="text-slate-700">L1 Redis Exact Hits (39.2%)</span>
+                    <span class="font-mono-num text-emerald-700">19,176</span>
+                  </div>
+                  <div class="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                    <div class="h-full bg-emerald-600 rounded-full" style="width: 39.2%"></div>
+                  </div>
+                </div>
+
+                <div>
+                  <div class="flex justify-between text-xs font-medium mb-1.5">
+                    <span class="text-slate-700">L2 pgvector Semantic Hits (29.2%)</span>
+                    <span class="font-mono-num text-emerald-600">14,284</span>
+                  </div>
+                  <div class="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                    <div class="h-full bg-emerald-400 rounded-full" style="width: 29.2%"></div>
+                  </div>
+                </div>
+
+                <div>
+                  <div class="flex justify-between text-xs font-medium mb-1.5">
+                    <span class="text-slate-700">Cache Misses → Gemini (31.6%)</span>
+                    <span class="font-mono-num text-slate-700">15,460</span>
+                  </div>
+                  <div class="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                    <div class="h-full bg-slate-800 rounded-full" style="width: 31.6%"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Environmental Estimate Summary Card -->
+            <div class="p-5 rounded-2xl bg-slate-900 text-white border border-slate-800 shadow-sm">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-mono uppercase tracking-wider text-emerald-400">Impact Summary (Estimated)</span>
+                ${Icons.leaf}
+              </div>
+              <p class="mt-2 text-xs text-slate-300 leading-relaxed">
+                By serving <strong class="text-white">33,460</strong> requests from cache, EcoCache AI avoided an estimated <strong class="text-emerald-400">14.72 kWh</strong> of compute energy and <strong class="text-emerald-400">38.48 L</strong> of cooling water.
+              </p>
+              <button data-tab="environmental" class="mt-3 text-xs font-medium text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-1">
+                <span>Review calculation assumptions</span>
+                ${Icons.arrowRight}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Recent Requests Compact Table -->
+        <div class="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div>
+              <h2 class="text-sm font-semibold text-slate-900">Recent Gateway Requests</h2>
+              <p class="text-xs text-slate-500">Click any request row to inspect similarity metadata and response payload</p>
+            </div>
+            <button data-tab="requests" class="text-xs font-medium text-emerald-700 hover:text-emerald-800">View all requests →</button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 bg-slate-50/80 text-[11px] font-mono uppercase text-slate-500">
+                  <th class="py-3 px-4">Request ID</th>
+                  <th class="py-3 px-4">Prompt</th>
+                  <th class="py-3 px-4">Status</th>
+                  <th class="py-3 px-4">Provider</th>
+                  <th class="py-3 px-4 text-right">Latency</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 text-sm">
+                ${DEMO_FIXTURE_DATA.requests.slice(0, 5).map(r => `
+                  <tr data-inspect-req="${r.id}" class="hover:bg-slate-50 cursor-pointer transition">
+                    <td class="py-3 px-4 font-mono text-xs text-slate-600 whitespace-nowrap">${r.id}</td>
+                    <td class="py-3 px-4 text-slate-800 max-w-md truncate">${escapeHtml(r.prompt)}</td>
+                    <td class="py-3 px-4 whitespace-nowrap">
+                      <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${r.status === 'HIT' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-700 border border-slate-200'}">
+                        ${r.status}
+                      </span>
+                    </td>
+                    <td class="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">${r.provider}</td>
+                    <td class="py-3 px-4 text-right font-mono-num text-xs ${r.status === 'HIT' ? 'text-emerald-700 font-semibold' : 'text-slate-600'}">${r.latencyMs} ms</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * 7. TAB 2: CACHE ANALYTICS
+     * =========================================================================
+     */
+    function renderAnalyticsTab() {
+      const a = DEMO_FIXTURE_DATA.analytics;
+      const maxBucket = Math.max(...a.similarityDistribution.map(x => x.count));
+
+      return `
+        <!-- Top Cache Telemetry Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="text-xs font-medium text-slate-500">Total Cache Entries</div>
+            <div class="mt-2 text-2xl font-bold font-mono-num text-slate-900">${a.totalCacheEntries.toLocaleString()}</div>
+            <div class="mt-1 text-xs text-slate-400">Indexed across Redis &amp; pgvector</div>
+          </div>
+
+          <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="text-xs font-medium text-slate-500">Cache Hit vs. Miss Rate</div>
+            <div class="mt-2 text-2xl font-bold font-mono-num text-emerald-600">${a.overallHitRate}% <span class="text-sm font-normal text-slate-400">/ ${a.overallMissRate}%</span></div>
+            <div class="mt-1 text-xs text-slate-400">Hit rate vs. provider fallback</div>
+          </div>
+
+          <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="text-xs font-medium text-slate-500">Avg. Cosine Similarity</div>
+            <div class="mt-2 text-2xl font-bold font-mono-num text-slate-900">${a.avgSimilarityScore.toFixed(3)}</div>
+            <div class="mt-1 text-xs text-slate-400">On semantic cache hits (≥ ${state.similarityThreshold.toFixed(2)})</div>
+          </div>
+
+          <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="text-xs font-medium text-slate-500">Blended Avg. Response Time</div>
+            <div class="mt-2 text-2xl font-bold font-mono-num text-slate-900">${a.avgResponseTimeMs} ms</div>
+            <div class="mt-1 text-xs text-emerald-600">~67% faster than uncached baseline</div>
+          </div>
+        </div>
+
+        <!-- Tier 1 Redis vs Tier 2 Cloud Semantic Comparison -->
+        <div class="grid lg:grid-cols-2 gap-6">
+          <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="flex items-center justify-between">
+              <div>
+                <span class="text-[11px] font-mono uppercase px-2 py-0.5 rounded bg-slate-900 text-white">Tier 1 · In-Memory</span>
+                <h3 class="mt-2 text-base font-semibold text-slate-900">Local Redis Exact Cache</h3>
+              </div>
+              <div class="text-right">
+                <div class="text-xl font-bold font-mono-num text-emerald-600">${a.redisAvgLatencyMs} ms</div>
+                <div class="text-xs text-slate-400">Avg. lookup time</div>
+              </div>
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              Handles deterministic SHA-256 prompt keys with TTL expiration. Eliminates embedding model overhead for identical repeated prompts.
+            </p>
+            <div class="grid grid-cols-2 gap-3 pt-2">
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div class="text-xs text-slate-500">Stored Keys</div>
+                <div class="mt-1 font-semibold font-mono-num text-slate-900">${a.redisEntries.toLocaleString()}</div>
+              </div>
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div class="text-xs text-slate-500">Share of Total Traffic</div>
+                <div class="mt-1 font-semibold font-mono-num text-emerald-700">${a.redisHitShare}%</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="flex items-center justify-between">
+              <div>
+                <span class="text-[11px] font-mono uppercase px-2 py-0.5 rounded bg-emerald-600 text-white">Tier 2 · Vector Store</span>
+                <h3 class="mt-2 text-base font-semibold text-slate-900">Cloud Semantic Cache (pgvector)</h3>
+              </div>
+              <div class="text-right">
+                <div class="text-xl font-bold font-mono-num text-emerald-600">${a.semanticAvgLatencyMs} ms</div>
+                <div class="text-xs text-slate-400">Avg. embed + HNSW search</div>
+              </div>
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              Uses Sentence Transformers (<span class="font-mono">all-MiniLM-L6-v2</span>) and Supabase PostgreSQL <span class="font-mono">pgvector</span> cosine distance to match paraphrased prompts.
+            </p>
+            <div class="grid grid-cols-2 gap-3 pt-2">
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div class="text-xs text-slate-500">Vector Embeddings</div>
+                <div class="mt-1 font-semibold font-mono-num text-slate-900">${a.semanticEntries.toLocaleString()}</div>
+              </div>
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div class="text-xs text-slate-500">Share of Total Traffic</div>
+                <div class="mt-1 font-semibold font-mono-num text-emerald-700">${a.semanticHitShare}%</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Cosine Similarity Distribution & Latency Comparison -->
+        <div class="grid lg:grid-cols-12 gap-6">
+          <div class="lg:col-span-7 p-6 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <h3 class="text-sm font-semibold text-slate-900">Semantic Similarity Score Distribution</h3>
+            <p class="text-xs text-slate-500 mt-0.5">Prompt embedding similarity buckets against configured threshold (≥ ${state.similarityThreshold.toFixed(2)})</p>
+
+            <div class="mt-6 space-y-4">
+              ${a.similarityDistribution.map(row => {
+                const widthPct = Math.round((row.count / maxBucket) * 100);
+                const isMiss = row.range.includes('Miss');
+                return `
+                  <div>
+                    <div class="flex items-center justify-between text-xs mb-1.5">
+                      <div>
+                        <span class="font-mono font-semibold text-slate-800">${row.range}</span>
+                        <span class="ml-2 text-slate-500">${row.tier}</span>
+                      </div>
+                      <span class="font-mono-num text-slate-700">${row.count.toLocaleString()} reqs</span>
+                    </div>
+                    <div class="w-full h-3 rounded-full bg-slate-100 overflow-hidden">
+                      <div class="h-full rounded-full ${isMiss ? 'bg-slate-700' : 'bg-emerald-500'}" style="width: ${widthPct}%"></div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <div class="lg:col-span-5 p-6 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col justify-between">
+            <div>
+              <h3 class="text-sm font-semibold text-slate-900">Response Latency Comparison</h3>
+              <p class="text-xs text-slate-500 mt-0.5">Average end-to-end latency by resolution tier</p>
+
+              <div class="mt-6 space-y-5">
+                <div>
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="font-medium text-slate-700">L1 Redis Exact Cache</span>
+                    <span class="font-mono-num font-semibold text-emerald-700">2.8 ms</span>
+                  </div>
+                  <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
+                    <div class="h-full bg-emerald-600 rounded-full" style="width: 2%"></div>
+                  </div>
+                </div>
+
+                <div>
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="font-medium text-slate-700">L2 pgvector Semantic Cache</span>
+                    <span class="font-mono-num font-semibold text-emerald-600">18.4 ms</span>
+                  </div>
+                  <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
+                    <div class="h-full bg-emerald-400 rounded-full" style="width: 6%"></div>
+                  </div>
+                </div>
+
+                <div>
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="font-medium text-slate-700">Gemini API Inference (Cache Miss)</span>
+                    <span class="font-mono-num font-semibold text-slate-800">848.0 ms</span>
+                  </div>
+                  <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
+                    <div class="h-full bg-slate-900 rounded-full" style="width: 100%"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="mt-6 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
+              Semantic hits resolve <strong>~46x faster</strong> than uncached Gemini calls while preserving response fidelity.
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * 8. TAB 3: REQUEST HISTORY
+     * =========================================================================
+     */
+    function renderRequestsTab() {
+      let filtered = DEMO_FIXTURE_DATA.requests.filter(r => {
+        const matchesSearch = !state.reqSearch ||
+          r.prompt.toLowerCase().includes(state.reqSearch.toLowerCase()) ||
+          r.id.toLowerCase().includes(state.reqSearch.toLowerCase());
+        const matchesStatus = state.reqStatusFilter === 'ALL' || r.status === state.reqStatusFilter;
+        const matchesProvider = state.reqProviderFilter === 'ALL' || r.provider === state.reqProviderFilter;
+        return matchesSearch && matchesStatus && matchesProvider;
+      });
+
+      filtered = [...filtered].sort((a, b) => {
+        if (state.reqSortBy === 'latency_asc') return a.latencyMs - b.latencyMs;
+        if (state.reqSortBy === 'latency_desc') return b.latencyMs - a.latencyMs;
+        if (state.reqSortBy === 'timestamp_asc') return a.timestamp.localeCompare(b.timestamp);
+        return b.timestamp.localeCompare(a.timestamp);
+      });
+
+      const totalPages = Math.max(1, Math.ceil(filtered.length / state.reqPerPage));
+      if (state.reqPage > totalPages) state.reqPage = totalPages;
+      const startIdx = (state.reqPage - 1) * state.reqPerPage;
+      const pageItems = filtered.slice(startIdx, startIdx + state.reqPerPage);
+      const cellPad = state.compactTables ? 'py-2 px-3' : 'py-3.5 px-4';
+
+      return `
+        <div class="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
+          <!-- Search & Filter Controls -->
+          <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-col lg:flex-row gap-3 justify-between bg-slate-50/60">
+            <div class="flex-1 max-w-md">
+              <label for="reqSearchInput" class="sr-only">Search prompts or request IDs</label>
+              <input id="reqSearchInput" type="text" value="${escapeHtml(state.reqSearch)}" placeholder="Search prompt text or Request ID..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" />
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+              <select id="reqStatusSelect" aria-label="Filter by cache status" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                <option value="ALL" ${state.reqStatusFilter === 'ALL' ? 'selected' : ''}>Status: All</option>
+                <option value="HIT" ${state.reqStatusFilter === 'HIT' ? 'selected' : ''}>Cache HIT</option>
+                <option value="MISS" ${state.reqStatusFilter === 'MISS' ? 'selected' : ''}>Cache MISS</option>
+              </select>
+
+              <select id="reqProviderSelect" aria-label="Filter by provider" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                <option value="ALL" ${state.reqProviderFilter === 'ALL' ? 'selected' : ''}>Provider: All</option>
+                <option value="EcoCache" ${state.reqProviderFilter === 'EcoCache' ? 'selected' : ''}>EcoCache</option>
+                <option value="Gemini" ${state.reqProviderFilter === 'Gemini' ? 'selected' : ''}>Gemini</option>
+              </select>
+
+              <select id="reqSortSelect" aria-label="Sort requests" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                <option value="timestamp_desc" ${state.reqSortBy === 'timestamp_desc' ? 'selected' : ''}>Newest First</option>
+                <option value="timestamp_asc" ${state.reqSortBy === 'timestamp_asc' ? 'selected' : ''}>Oldest First</option>
+                <option value="latency_asc" ${state.reqSortBy === 'latency_asc' ? 'selected' : ''}>Fastest Latency</option>
+                <option value="latency_desc" ${state.reqSortBy === 'latency_desc' ? 'selected' : ''}>Slowest Latency</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Table -->
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 bg-slate-50 text-[11px] font-mono uppercase text-slate-500">
+                  <th class="${cellPad}">Request ID</th>
+                  <th class="${cellPad}">User Prompt</th>
+                  <th class="${cellPad}">Cache Status</th>
+                  <th class="${cellPad}">AI Provider</th>
+                  <th class="${cellPad} text-right">Response Time</th>
+                  <th class="${cellPad}">Timestamp</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 text-sm">
+                ${pageItems.length === 0 ? `
+                  <tr>
+                    <td colspan="6" class="py-12 text-center text-sm text-slate-500">
+                      No requests match your current filter criteria.
+                    </td>
+                  </tr>
+                ` : pageItems.map(r => {
+                  const isHit = r.status === 'HIT';
+                  return `
+                    <tr data-inspect-req="${r.id}" class="hover:bg-slate-50 cursor-pointer transition">
+                      <td class="${cellPad} font-mono text-xs text-slate-600 whitespace-nowrap">${r.id}</td>
+                      <td class="${cellPad} text-slate-800 max-w-sm truncate">${escapeHtml(r.prompt)}</td>
+                      <td class="${cellPad} whitespace-nowrap">
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${isHit ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">
+                          <span class="w-1.5 h-1.5 rounded-full ${isHit ? 'bg-emerald-500' : 'bg-amber-500'}"></span>
+                          ${r.status}
+                        </span>
+                      </td>
+                      <td class="${cellPad} text-xs font-medium text-slate-700 whitespace-nowrap">${r.provider}</td>
+                      <td class="${cellPad} text-right font-mono-num text-xs whitespace-nowrap ${isHit ? 'text-emerald-700 font-semibold' : 'text-slate-700'}">${r.latencyMs} ms</td>
+                      <td class="${cellPad} font-mono text-xs text-slate-500 whitespace-nowrap">${r.timestamp}</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Pagination Footer -->
+          <div class="px-5 py-3.5 border-t border-slate-200 bg-slate-50/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
+            <div>
+              Showing <span class="font-semibold text-slate-900">${filtered.length === 0 ? 0 : startIdx + 1}</span>–<span class="font-semibold text-slate-900">${Math.min(startIdx + state.reqPerPage, filtered.length)}</span> of <span class="font-semibold text-slate-900">${filtered.length}</span> requests (click row for detail view)
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="prevPageBtn" ${state.reqPage <= 1 ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none font-medium">
+                Previous
+              </button>
+              <span class="font-mono px-2">Page ${state.reqPage} / ${totalPages}</span>
+              <button id="nextPageBtn" ${state.reqPage >= totalPages ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none font-medium">
+                Next
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * 9. TAB 4: ENVIRONMENTAL IMPACT (ESTIMATED)
+     * =========================================================================
+     */
+    function renderEnvironmentalTab() {
+      const ov = DEMO_FIXTURE_DATA.overview;
+      const hist = DEMO_FIXTURE_DATA.environmentalHistory;
+      const maxEnergy = Math.max(...hist.map(h => h.energyWh));
+
+      return `
+        <!-- Explicit Methodology Notice Banner -->
+        <div class="p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200 flex items-start gap-3">
+          <div class="text-emerald-700 mt-0.5 shrink-0">${Icons.info}</div>
+          <div class="text-xs text-emerald-950 leading-relaxed">
+            <strong>Estimation Notice:</strong> All energy (Wh / kWh) and water (mL / L) values displayed below are <strong>modeled estimates</strong> calculated from the number of avoided LLM inference calls multiplied by documented per-request resource intensity factors. They do not represent direct hardware power-meter or utility readings.
+          </div>
+        </div>
+
+        <!-- 3 Core Estimated Impact Cards -->
+        <div class="grid md:grid-cols-3 gap-6">
+          <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">Estimated Energy Avoided</span>
+              <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Estimate</span>
+            </div>
+            <div class="mt-3 text-3xl font-bold font-mono-num text-slate-900">${ov.estimatedEnergyKwhSaved.toFixed(2)} <span class="text-base font-medium text-slate-500">kWh</span></div>
+            <p class="mt-2 text-xs text-slate-500">Modeled at ~0.44 Wh avoided per semantic or exact cache hit.</p>
+          </div>
+
+          <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">Estimated Water Avoided</span>
+              <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Estimate</span>
+            </div>
+            <div class="mt-3 text-3xl font-bold font-mono-num text-slate-900">${ov.estimatedWaterLitersSaved.toFixed(2)} <span class="text-base font-medium text-slate-500">Liters</span></div>
+            <p class="mt-2 text-xs text-slate-500">Modeled at ~1.15 mL indirect cooling water avoided per hit.</p>
+          </div>
+
+          <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">Est. AI Inference Calls Avoided</span>
+              <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">Verified Hits</span>
+            </div>
+            <div class="mt-3 text-3xl font-bold font-mono-num text-emerald-600">${ov.estimatedInferenceAvoided.toLocaleString()}</div>
+            <p class="mt-2 text-xs text-slate-500">Total prompts resolved without invoking external Gemini inference.</p>
+          </div>
+        </div>
+
+        <!-- 7-Day Historical Estimated Impact Trends -->
+        <div class="grid lg:grid-cols-12 gap-6">
+          <div class="lg:col-span-7 p-6 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between mb-6">
+              <div>
+                <h3 class="text-sm font-semibold text-slate-900">7-Day Estimated Energy &amp; Water Savings Trend</h3>
+                <p class="text-xs text-slate-500">Daily modeled Wh avoided from cache reuse (Demo Fixture)</p>
+              </div>
+              <span class="text-xs font-mono text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">Modeled Trend</span>
+            </div>
+
+            <div class="grid grid-cols-7 gap-3 items-end h-48 pt-4 border-b border-slate-200">
+              ${hist.map(day => {
+                const pct = Math.round((day.energyWh / maxEnergy) * 100);
+                return `
+                  <div class="flex flex-col items-center h-full justify-end">
+                    <span class="text-[10px] font-mono-num text-slate-500 mb-1">${day.energyWh}</span>
+                    <div class="w-full max-w-[40px] bg-emerald-500 hover:bg-emerald-600 rounded-t-lg transition-all" style="height: ${pct}%" title="${day.day}: ~${day.energyWh} Wh &amp; ~${day.waterMl} mL estimated avoided"></div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+            <div class="grid grid-cols-7 gap-3 pt-2 text-center">
+              ${hist.map(d => `<span class="text-xs font-mono text-slate-600">${d.day}</span>`).join('')}
+            </div>
+          </div>
+
+          <!-- Transparent Methodology Card -->
+          <div class="lg:col-span-5 p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <h3 class="text-sm font-semibold text-slate-900">Methodology &amp; Documented Assumptions</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              EcoCache AI separates <strong>measured system telemetry</strong> (cache hit counts, response latency, cosine similarity) from <strong>estimated environmental savings</strong>:
+            </p>
+            <ul class="space-y-2.5 text-xs text-slate-600">
+              <li class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <strong class="text-slate-900 block mb-0.5">1. Avoided Inference Equation</strong>
+                <span class="font-mono text-[11px]">Est_Energy = Cache_Hits × E_per_query (0.44 Wh)</span>
+              </li>
+              <li class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <strong class="text-slate-900 block mb-0.5">2. Cooling Water Intensity Factor</strong>
+                <span class="font-mono text-[11px]">Est_Water = Cache_Hits × W_per_query (1.15 mL)</span>
+              </li>
+              <li class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <strong class="text-slate-900 block mb-0.5">3. Cache Overhead Consideration</strong>
+                Redis lookups and local embedding inference consume orders of magnitude less compute than autoregressive LLM decoding, though actual savings vary by model size and data center PUE/WUE.
+              </li>
+            </ul>
+          </div>
+        </div>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * 10. TAB 5: API PLAYGROUND
+     * Connects to the configured FastAPI backend when available; never fakes
+     * a live Gemini or cache response if the backend fails or is offline.
+     * =========================================================================
+     */
+    function renderPlaygroundTab() {
+      const res = state.playgroundResult;
+
+      return `
+        <div class="grid lg:grid-cols-12 gap-6">
+          <!-- Left: Prompt Input & Backend Connection Mode -->
+          <div class="lg:col-span-6 space-y-4">
+            <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-sm font-semibold text-slate-900">Prompt Execution Console</h2>
+                  <p class="text-xs text-slate-500">Test exact or paraphrased queries against EcoCache AI</p>
+                </div>
+                <div class="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-100 text-xs">
+                  <button data-pg-mode="live" class="px-2.5 py-1 rounded-md font-medium transition ${state.playgroundMode === 'live' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}">
+                    FastAPI Backend
+                  </button>
+                  <button data-pg-mode="fixture" class="px-2.5 py-1 rounded-md font-medium transition ${state.playgroundMode === 'fixture' ? 'bg-amber-500 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}">
+                    Fixture Inspector
+                  </button>
+                </div>
+              </div>
+
+              ${state.playgroundMode === 'live' ? `
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-center justify-between gap-2">
+                  <span>Target: <code class="font-mono text-slate-900">${escapeHtml(state.apiBaseUrl)}${escapeHtml(state.playgroundEndpointPath)}</code></span>
+                  <span class="text-[11px] font-mono text-emerald-700">Live HTTP POST</span>
+                </div>
+              ` : `
+                <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  <strong>Fixture Inspector Mode:</strong> Inspects matching sample payloads from local development fixtures. Switch to <strong>FastAPI Backend</strong> to send real requests to your running Python server.
+                </div>
+              `}
+
+              <div>
+                <label for="playgroundPromptInput" class="block text-xs font-semibold text-slate-700 mb-1.5">AI Prompt</label>
+                <textarea id="playgroundPromptInput" rows="4" class="w-full p-3.5 rounded-xl border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" placeholder="Enter an AI prompt to test semantic caching...">${escapeHtml(state.playgroundPrompt)}</textarea>
+              </div>
+
+              <!-- Quick Sample Prompts -->
+              <div>
+                <span class="block text-[11px] font-mono uppercase text-slate-400 mb-1.5">Sample Prompts (Try exact or paraphrased)</span>
+                <div class="flex flex-wrap gap-1.5">
+                  ${[
+                    'Explain semantic caching benefits for high-volume customer support bots.',
+                    'How do I configure Redis eviction policy to allkeys-lru in production?',
+                    'Generate a PostgreSQL migration adding an HNSW cosine index on prompt_embeddings.'
+                  ].map(sample => `
+                    <button data-sample-prompt="${escapeHtml(sample)}" class="text-left text-xs px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200/70 text-slate-700 truncate max-w-full transition">
+                      "${escapeHtml(sample.slice(0, 54))}..."
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="pt-2 flex items-center justify-between gap-3">
+                <span class="text-xs text-slate-400 font-mono">Threshold: ${state.similarityThreshold.toFixed(2)}</span>
+                <button id="submitPlaygroundBtn" ${state.playgroundLoading ? 'disabled' : ''} class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-medium shadow-sm transition">
+                  ${Icons.bolt}
+                  <span>${state.playgroundLoading ? 'Sending Request...' : 'Run Request'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Response & Metadata Inspector -->
+          <div class="lg:col-span-6">
+            <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm h-full flex flex-col justify-between space-y-5">
+              <div>
+                <div class="flex items-center justify-between pb-3 border-b border-slate-200">
+                  <h2 class="text-sm font-semibold text-slate-900">Response &amp; Cache Telemetry</h2>
+                  ${res ? `
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${res.cacheStatus === 'HIT' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-900 text-white'}">
+                      ${res.cacheStatus === 'HIT' ? 'CACHE HIT (' + escapeHtml(res.tier) + ')' : 'PROVIDER: GEMINI'}
+                    </span>
+                  ` : `<span class="text-xs font-mono text-slate-400">Awaiting execution</span>`}
+                </div>
+
+                ${state.playgroundError ? `
+                  <div class="mt-4 p-4 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 space-y-1.5">
+                    <div class="font-semibold">Backend Request Failed (No Simulated Fallback Performed)</div>
+                    <p class="leading-relaxed">${escapeHtml(state.playgroundError)}</p>
+                    <p class="text-red-700 font-mono pt-1">Ensure FastAPI is running at ${escapeHtml(state.apiBaseUrl)} with CORS enabled for this frontend origin.</p>
+                  </div>
+                ` : ''}
+
+                ${!res && !state.playgroundError ? `
+                  <div class="py-16 text-center space-y-2">
+                    <div class="w-10 h-10 rounded-xl bg-slate-100 text-slate-500 mx-auto flex items-center justify-center">${Icons.terminal}</div>
+                    <p class="text-sm font-medium text-slate-700">No response captured yet</p>
+                    <p class="text-xs text-slate-500 max-w-sm mx-auto">Submit a prompt to inspect whether EcoCache AI resolves it from Redis/pgvector or routes it to Gemini.</p>
+                  </div>
+                ` : ''}
+
+                ${res ? `
+                  <div class="mt-4 space-y-4">
+                    ${res.isFixturePreview ? `
+                      <div class="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800 font-medium">
+                        Fixture Preview Output — Not a live Gemini or FastAPI confirmation.
+                      </div>
+                    ` : ''}
+
+                    <div class="grid grid-cols-3 gap-3">
+                      <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <div class="text-[11px] text-slate-500">Source</div>
+                        <div class="mt-0.5 font-semibold text-xs text-slate-900">${escapeHtml(res.source)}</div>
+                      </div>
+                      <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <div class="text-[11px] text-slate-500">Response Time</div>
+                        <div class="mt-0.5 font-semibold font-mono-num text-xs text-emerald-700">${res.responseTimeMs} ms</div>
+                      </div>
+                      <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <div class="text-[11px] text-slate-500">Similarity</div>
+                        <div class="mt-0.5 font-semibold font-mono-num text-xs text-slate-900">${res.similarityScore != null ? Number(res.similarityScore).toFixed(3) : 'N/A'}</div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div class="text-xs font-semibold text-slate-700 mb-1.5">Returned Output</div>
+                      <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 leading-relaxed whitespace-pre-wrap">${escapeHtml(res.responseText)}</div>
+                    </div>
+
+                    <div>
+                      <div class="text-xs font-semibold text-slate-700 mb-1.5">Request Metadata</div>
+                      <pre class="p-3.5 rounded-xl bg-slate-900 text-emerald-300 font-mono text-xs overflow-x-auto">${escapeHtml(JSON.stringify(res.metadata, null, 2))}</pre>
+                    </div>
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * 11. TAB 6: SETTINGS
+     * =========================================================================
+     */
+    function renderSettingsTab() {
+      return `
+        <div class="grid lg:grid-cols-12 gap-6">
+          <!-- API & Backend Connection Settings -->
+          <div class="lg:col-span-7 space-y-6">
+            <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+              <div>
+                <h2 class="text-sm font-semibold text-slate-900">Backend API Configuration</h2>
+                <p class="text-xs text-slate-500 mt-0.5">Matches <code class="font-mono text-slate-700">NEXT_PUBLIC_API_BASE_URL</code> in frontend environment variables.</p>
+              </div>
+
+              <div class="space-y-3">
+                <div>
+                  <label for="settingsApiUrlInput" class="block text-xs font-medium text-slate-700 mb-1">FastAPI Base URL</label>
+                  <div class="flex gap-2">
+                    <input id="settingsApiUrlInput" type="text" value="${escapeHtml(state.apiBaseUrl)}" class="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 font-mono text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                    <button id="saveApiUrlBtn" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition">
+                      Save URL
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label for="settingsEndpointInput" class="block text-xs font-medium text-slate-700 mb-1">Query Endpoint Path</label>
+                  <input id="settingsEndpointInput" type="text" value="${escapeHtml(state.playgroundEndpointPath)}" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 font-mono text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+                <strong>Security Policy:</strong> Gemini API keys, Redis passwords, and Supabase service role secrets are strictly managed by the FastAPI backend and are never stored or exposed in frontend code.
+              </div>
+            </div>
+
+            <!-- Cache & Dashboard Preferences -->
+            <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+              <h2 class="text-sm font-semibold text-slate-900">Dashboard &amp; Threshold Preferences</h2>
+
+              <div>
+                <div class="flex justify-between text-xs mb-1.5">
+                  <label for="thresholdSlider" class="font-medium text-slate-700">Semantic Similarity Threshold (Display &amp; Playground Hint)</label>
+                  <span class="font-mono-num font-semibold text-emerald-700">${state.similarityThreshold.toFixed(2)}</span>
+                </div>
+                <input id="thresholdSlider" type="range" min="0.75" max="0.99" step="0.01" value="${state.similarityThreshold}" class="w-full accent-emerald-600 cursor-pointer" />
+                <div class="flex justify-between text-[11px] text-slate-400 mt-1">
+                  <span>0.75 (Broader semantic reuse)</span>
+                  <span>0.99 (Near-exact match only)</span>
+                </div>
+              </div>
+
+              <div class="pt-2 border-t border-slate-100 space-y-3">
+                <label class="flex items-center justify-between cursor-pointer">
+                  <div>
+                    <div class="text-xs font-medium text-slate-800">Compact Request History Rows</div>
+                    <div class="text-[11px] text-slate-500">Increases visible rows per viewport in Request History</div>
+                  </div>
+                  <input id="compactTableToggle" type="checkbox" ${state.compactTables ? 'checked' : ''} class="w-4 h-4 accent-emerald-600 rounded" />
+                </label>
+
+                <label class="flex items-center justify-between cursor-pointer">
+                  <div>
+                    <div class="text-xs font-medium text-slate-800">Show Demo Fixture Header Indicator</div>
+                    <div class="text-[11px] text-slate-500">Clearly label development fixture metrics in top bar</div>
+                  </div>
+                  <input id="demoBannerToggle" type="checkbox" ${state.showDemoBanner ? 'checked' : ''} class="w-4 h-4 accent-emerald-600 rounded" />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Infrastructure Connection Status -->
+          <div class="lg:col-span-5">
+            <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+              <div class="flex items-center justify-between">
+                <h2 class="text-sm font-semibold text-slate-900">Service Integration Status</h2>
+                <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">Contract Ready</span>
+              </div>
+              <p class="text-xs text-slate-500">Status of backend subsystems required for full live telemetry.</p>
+
+              <div class="space-y-2.5 pt-1">
+                ${[
+                  { name: 'FastAPI Gateway', detail: state.apiBaseUrl, status: 'Awaiting Endpoint Confirmation', color: 'bg-amber-400' },
+                  { name: 'Redis Exact Cache (L1)', detail: 'Sub-5ms key-value store', status: 'Managed by Backend', color: 'bg-emerald-500' },
+                  { name: 'Supabase PostgreSQL + pgvector', detail: 'HNSW cosine similarity store', status: 'Managed by Backend', color: 'bg-emerald-500' },
+                  { name: 'Sentence Transformers', detail: 'Prompt embedding pipeline', status: 'Managed by Backend', color: 'bg-emerald-500' },
+                  { name: 'Gemini API Provider', detail: 'Server-side credentials only', status: 'Secret Protected', color: 'bg-emerald-500' },
+                ].map(svc => `
+                  <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                      <div class="text-xs font-semibold text-slate-900">${svc.name}</div>
+                      <div class="text-[11px] font-mono text-slate-500 truncate">${escapeHtml(svc.detail)}</div>
+                    </div>
+                    <span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 shrink-0">
+                      <span class="w-2 h-2 rounded-full ${svc.color}"></span>
+                      ${svc.status}
+                    </span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * 12. PLAYGROUND EXECUTION LOGIC
+     * =========================================================================
+     */
+    async function executePlaygroundRequest() {
+      const prompt = state.playgroundPrompt.trim();
+      if (!prompt) {
+        showToast('Please enter a prompt first.');
+        return;
+      }
+
+      state.playgroundLoading = true;
+      state.playgroundError = null;
+      state.playgroundResult = null;
+      render();
+
+      if (state.playgroundMode === 'fixture') {
+        // Fixture Inspector Mode: matches against known fixture entries clearly marked as fixture preview
+        await new Promise(r => setTimeout(r, 220));
+        const match = DEMO_FIXTURE_DATA.requests.find(
+          item => item.prompt.toLowerCase() === prompt.toLowerCase()
+        );
+
+        state.playgroundLoading = false;
+        if (match) {
+          state.playgroundResult = {
+            isFixturePreview: true,
+            cacheStatus: match.status,
+            tier: match.tier,
+            source: match.status === 'HIT' ? `CACHE (${match.tier})` : 'GEMINI (FIXTURE)',
+            responseTimeMs: match.latencyMs,
+            similarityScore: match.similarity,
+            responseText: match.responsePreview,
+            metadata: { ...match.metadata, request_id: match.id, mode: 'FIXTURE_INSPECTOR' }
+          };
+        } else {
+          state.playgroundResult = {
+            isFixturePreview: true,
+            cacheStatus: 'MISS',
+            tier: 'NONE',
+            source: 'UNMATCHED IN FIXTURE',
+            responseTimeMs: 0,
+            similarityScore: 0.72,
+            responseText: 'No matching entry exists in local development fixtures for this custom prompt. Switch to "FastAPI Backend" mode to send this prompt to your live backend server.',
+            metadata: { mode: 'FIXTURE_INSPECTOR', threshold: state.similarityThreshold, live_gemini_called: false }
+          };
+        }
+        render();
+        return;
+      }
+
+      // Live FastAPI Backend Integration Mode
+      const baseUrl = state.apiBaseUrl.replace(/\/+$/, '');
+      const path = state.playgroundEndpointPath.startsWith('/')
+        ? state.playgroundEndpointPath
+        : `/${state.playgroundEndpointPath}`;
+      const started = performance.now();
+
+      try {
+        const response = await fetch(`${baseUrl}${path}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            prompt,
+            similarity_threshold: state.similarityThreshold
+          })
+        });
+
+        const elapsed = Math.round(performance.now() - started);
+        const data = await response.json().catch(() => null);
+
+        if (!response.ok) {
+          throw new Error(
+            (data && (data.detail || data.message)) ||
+            `HTTP ${response.status} ${response.statusText}`
+          );
+        }
+
+        const isHit = Boolean(data?.cache_hit || data?.cacheStatus === 'HIT' || data?.status === 'HIT');
+        state.playgroundLoading = false;
+        state.playgroundResult = {
+          isFixturePreview: false,
+          cacheStatus: isHit ? 'HIT' : 'MISS',
+          tier: data?.cache_tier || data?.tier || (isHit ? 'SEMANTIC_CACHE' : 'GEMINI'),
+          source: isHit ? 'CACHE' : 'GEMINI',
+          responseTimeMs: data?.response_time_ms ?? elapsed,
+          similarityScore: data?.similarity_score ?? data?.similarity ?? null,
+          responseText: data?.response || data?.answer || data?.text || JSON.stringify(data, null, 2),
+          metadata: data || {}
+        };
+        render();
+      } catch (err) {
+        state.playgroundLoading = false;
+        state.playgroundError = err instanceof Error ? err.message : 'Unable to reach FastAPI backend.';
+        render();
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 13. MAIN RENDER & EVENT BINDING
+     * =========================================================================
+     */
+    function render() {
+      const app = document.getElementById('app');
+      app.innerHTML = state.view === 'landing'
+        ? renderLandingPage()
+        : renderDashboardShell();
+
+      bindEvents();
+    }
+
+    function bindEvents() {
+      // Switch to Dashboard (optionally with a target tab)
+      document.querySelectorAll('[data-nav-dashboard]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const targetTab = btn.getAttribute('data-nav-dashboard') || 'overview';
+          state.view = 'dashboard';
+          state.activeTab = targetTab;
+          state.mobileSidebarOpen = false;
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          render();
+        });
+      });
+
+      // Switch back to Landing Page
+      document.querySelectorAll('[data-nav-landing]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.view = 'landing';
+          state.mobileSidebarOpen = false;
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          render();
+        });
+      });
+
+      // Landing page interactive architecture step selector
+      document.querySelectorAll('[data-arch-step]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.archStep = Number(btn.getAttribute('data-arch-step'));
+          render();
+        });
+      });
+
+      // Dashboard Sidebar Tab Navigation
+      document.querySelectorAll('[data-tab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeTab = btn.getAttribute('data-tab');
+          state.mobileSidebarOpen = false;
+          render();
+        });
+      });
+
+      // Mobile Sidebar Toggle
+      const openMobileBtn = document.getElementById('openMobileSidebarBtn');
+      if (openMobileBtn) {
+        openMobileBtn.addEventListener('click', () => {
+          state.mobileSidebarOpen = true;
+          render();
+        });
+      }
+      const mobileBackdrop = document.getElementById('mobileSidebarBackdrop');
+      if (mobileBackdrop) {
+        mobileBackdrop.addEventListener('click', () => {
+          state.mobileSidebarOpen = false;
+          render();
+        });
+      }
+
+      // Inspect Request Row Modal
+      document.querySelectorAll('[data-inspect-req]').forEach(row => {
+        row.addEventListener('click', () => {
+          openRequestModal(row.getAttribute('data-inspect-req'));
+        });
+      });
+
+      // Request History Filters & Pagination
+      const searchInput = document.getElementById('reqSearchInput');
+      if (searchInput) {
+        searchInput.addEventListener('input', (e) => {
+          state.reqSearch = e.target.value;
+          state.reqPage = 1;
+          render();
+          // Restore focus & caret position
+          const updated = document.getElementById('reqSearchInput');
+          if (updated) {
+            updated.focus();
+            updated.setSelectionRange(updated.value.length, updated.value.length);
+          }
+        });
+      }
+
+      const statusSelect = document.getElementById('reqStatusSelect');
+      if (statusSelect) {
+        statusSelect.addEventListener('change', (e) => {
+          state.reqStatusFilter = e.target.value;
+          state.reqPage = 1;
+          render();
+        });
+      }
+
+      const providerSelect = document.getElementById('reqProviderSelect');
+      if (providerSelect) {
+        providerSelect.addEventListener('change', (e) => {
+          state.reqProviderFilter = e.target.value;
+          state.reqPage = 1;
+          render();
+        });
+      }
+
+      const sortSelect = document.getElementById('reqSortSelect');
+      if (sortSelect) {
+        sortSelect.addEventListener('change', (e) => {
+          state.reqSortBy = e.target.value;
+          render();
+        });
+      }
+
+      const prevPageBtn = document.getElementById('prevPageBtn');
+      if (prevPageBtn) {
+        prevPageBtn.addEventListener('click', () => {
+          if (state.reqPage > 1) {
+            state.reqPage--;
+            render();
+          }
+        });
+      }
+
+      const nextPageBtn = document.getElementById('nextPageBtn');
+      if (nextPageBtn) {
+        nextPageBtn.addEventListener('click', () => {
+          state.reqPage++;
+          render();
+        });
+      }
+
+      // API Playground Events
+      document.querySelectorAll('[data-pg-mode]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.playgroundMode = btn.getAttribute('data-pg-mode');
+          state.playgroundError = null;
+          render();
+        });
+      });
+
+      const pgTextarea = document.getElementById('playgroundPromptInput');
+      if (pgTextarea) {
+        pgTextarea.addEventListener('input', (e) => {
+          state.playgroundPrompt = e.target.value;
+        });
+      }
+
+      document.querySelectorAll('[data-sample-prompt]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.playgroundPrompt = btn.getAttribute('data-sample-prompt');
+          render();
+        });
+      });
+
+      const submitPgBtn = document.getElementById('submitPlaygroundBtn');
+      if (submitPgBtn) {
+        submitPgBtn.addEventListener('click', executePlaygroundRequest);
+      }
+
+      // Settings Events
+      const saveApiUrlBtn = document.getElementById('saveApiUrlBtn');
+      if (saveApiUrlBtn) {
+        saveApiUrlBtn.addEventListener('click', () => {
+          const urlInput = document.getElementById('settingsApiUrlInput');
+          const epInput = document.getElementById('settingsEndpointInput');
+          if (urlInput && urlInput.value.trim()) {
+            state.apiBaseUrl = urlInput.value.trim();
+          }
+          if (epInput && epInput.value.trim()) {
+            state.playgroundEndpointPath = epInput.value.trim();
+          }
+          showToast('Backend API endpoint settings updated.');
+          render();
+        });
+      }
+
+      const thresholdSlider = document.getElementById('thresholdSlider');
+      if (thresholdSlider) {
+        thresholdSlider.addEventListener('input', (e) => {
+          state.similarityThreshold = parseFloat(e.target.value);
+          render();
+        });
+      }
+
+      const compactToggle = document.getElementById('compactTableToggle');
+      if (compactToggle) {
+        compactToggle.addEventListener('change', (e) => {
+          state.compactTables = e.target.checked;
+          showToast('Table density updated.');
+        });
+      }
+
+      const demoBannerToggle = document.getElementById('demoBannerToggle');
+      if (demoBannerToggle) {
+        demoBannerToggle.addEventListener('change', (e) => {
+          state.showDemoBanner = e.target.checked;
+          render();
+        });
+      }
+    }
+
+    // Initial render
+    render();
+  </script>
+</body>
+</html>
