@@ -114,11 +114,12 @@ curl -X POST http://localhost:8000/api/v1/query \
   <img src="https://raw.githubusercontent.com/devicons/devicon/master/icons/fastapi/fastapi-original.svg" alt="FastAPI" width="38" height="38"/>
   <img src="https://raw.githubusercontent.com/devicons/devicon/master/icons/redis/redis-original.svg" alt="Redis" width="38" height="38"/>
   <img src="https://raw.githubusercontent.com/devicons/devicon/master/icons/postgresql/postgresql-original.svg" alt="PostgreSQL / pgvector" width="38" height="38"/>
-## 👥 Team & License
+
+  
+## 👥 Team
 
 <p align="left">
   <img src="https://img.shields.io/badge/Event-Trinity_International_College_(Pre--Hackathon)-22C55E?style=for-the-badge&logo=devpost&logoColor=white" alt="Trinity International College Pre-Hackathon" />
-  <img src="https://img.shields.io/badge/License-MIT-0F172A?style=for-the-badge" alt="MIT License" />
 </p>
 
 | Team Member | Role | Instagram |
