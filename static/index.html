@@ -1,0 +1,2314 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EcoCache AI — Universal Semantic AI Caching Infrastructure</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            navy: {
+              950: '#070d19',
+              900: '#0f172a',
+              800: '#1e293b',
+              700: '#334155',
+            },
+            emerald: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-font-smoothing: antialiased;
+    }
+    .font-mono-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    /* Interactive SVG Chart Tooltip */
+    #chartTooltip {
+      pointer-events: none;
+      transition: opacity 0.12s ease, transform 0.12s ease;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-emerald-100 selection:text-emerald-900">
+
+  <!-- =====================================================================
+       ROOT APP CONTAINER
+       Switches seamlessly between Product Overview Landing Page and Dual-Mode App
+  ====================================================================== -->
+  <div id="app" class="flex-1 flex flex-col"></div>
+
+  <!-- =====================================================================
+       FLOATING INTERACTIVE CHART TOOLTIP
+  ====================================================================== -->
+  <div id="chartTooltip" class="fixed z-50 hidden px-3 py-2 rounded-xl bg-slate-900 text-white text-xs shadow-xl border border-slate-700"></div>
+
+  <!-- =====================================================================
+       REQUEST DETAIL DRAWER / MODAL
+  ====================================================================== -->
+  <div id="detailModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div id="detailBackdrop" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] transition-opacity"></div>
+    <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+      <div class="w-screen max-w-xl bg-white border-l border-slate-200 shadow-2xl flex flex-col h-full">
+        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
+          <div>
+            <span class="text-xs font-mono uppercase tracking-wider text-slate-500">Request Inspection</span>
+            <h3 id="modalTitle" class="text-base font-semibold text-slate-900 font-mono">REQ-0000</h3>
+          </div>
+          <button id="closeModalBtn" class="p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 transition" aria-label="Close detail panel">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div id="modalBody" class="p-6 overflow-y-auto flex-1 space-y-6 text-sm"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       NON-BLOCKING TOAST NOTIFICATION
+  ====================================================================== -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden items-center gap-2.5 px-4 py-3 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-lg border border-slate-700">
+    <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+    <span id="toastMsg">Notification</span>
+  </div>
+
+  <script>
+    /**
+     * =========================================================================
+     * 1. APPLICATION STATE & DEVELOPMENT FIXTURES
+     * Clearly flagged as sandbox fixtures so they are never mistaken for live
+     * production metrics before connecting the FastAPI backend.
+     * =========================================================================
+     */
+    const BENCHMARK_CONSTANTS = {
+      // Documented 2026 inference estimation constants (explicitly modeled estimates)
+      standardAiWhPerQuery: 0.33,     // Median standard LLM inference query (~0.33 Wh)
+      standardAiMeanWh: 2.90,         // Mean heavy-context LLM query reference (~2.90 Wh)
+      redisCacheWhPerQuery: 0.001,    // L1 Redis memory lookup estimate (~0.001 Wh)
+      semanticCacheWhPerQuery: 0.004, // L2 Sentence Transformer embed + pgvector HNSW search (~0.004 Wh)
+      waterMlPerInference: 1.15,      // Indirect cooling water estimate avoided per skipped LLM call
+      co2GramsPerWh: 0.385,           // Global average grid carbon intensity factor (gCO2e / Wh)
+    };
+
+    const DEMO_FIXTURE_DATA = {
+      isDemoFixture: true,
+      overview: {
+        totalRequests: 48920,
+        cacheHits: 33460,
+        cacheMisses: 15460,
+        cacheHitRate: 68.4,
+        estimatedInferenceAvoided: 33460,
+        estimatedEcoCacheKwhUsed: 5.21,     // Modeled: (33,460 hits * ~0.003 Wh) + (15,460 misses * 0.33 Wh)
+        estimatedStandardAiKwh: 16.14,      // Modeled: 48,920 * 0.33 Wh if every prompt ran full LLM inference
+        estimatedEnergyKwhSaved: 10.93,     // Difference: 16.14 kWh - 5.21 kWh
+        estimatedWaterLitersSaved: 38.48,   // Modeled: 33,460 * 1.15 mL
+      },
+      activitySeries: [
+        { label: '00:00', hits: 1420, misses: 780, ecoWh: 4.9, stdWh: 726 },
+        { label: '03:00', hits: 1180, misses: 610, ecoWh: 3.8, stdWh: 591 },
+        { label: '06:00', hits: 2150, misses: 1090, ecoWh: 6.9, stdWh: 1069 },
+        { label: '09:00', hits: 4680, misses: 2140, ecoWh: 15.1, stdWh: 2251 },
+        { label: '12:00', hits: 6420, misses: 2790, ecoWh: 20.6, stdWh: 3039 },
+        { label: '15:00', hits: 7190, misses: 3010, ecoWh: 23.0, stdWh: 3366 },
+        { label: '18:00', hits: 5890, misses: 2680, ecoWh: 18.9, stdWh: 2828 },
+        { label: '21:00', hits: 4530, misses: 2360, ecoWh: 14.6, stdWh: 2274 },
+      ],
+      analytics: {
+        totalCacheEntries: 19480,
+        redisEntries: 6840,
+        redisHitCount: 19176,
+        redisAvgLatencyMs: 2.8,
+        semanticEntries: 12640,
+        semanticHitCount: 14284,
+        semanticAvgLatencyMs: 18.4,
+        avgSimilarityScore: 0.942,
+        avgResponseTimeMs: 281.4,
+        similarityDistribution: [
+          { range: '0.98 - 1.00', count: 14210, tier: 'Exact / Near-Exact' },
+          { range: '0.94 - 0.97', count: 11480, tier: 'High Semantic Match' },
+          { range: '0.90 - 0.93', count: 7770, tier: 'Threshold Semantic Match' },
+          { range: '< 0.90 (Miss)', count: 15460, tier: 'Forwarded to Gemini' },
+        ]
+      },
+      environmentalHistory: [
+        { day: 'Mon', ecoWh: 1410, stdWh: 3920, waterMl: 4760, avoidedCalls: 4136 },
+        { day: 'Tue', ecoWh: 1580, stdWh: 4410, waterMl: 5330, avoidedCalls: 4636 },
+        { day: 'Wed', ecoWh: 1510, stdWh: 4230, waterMl: 5120, avoidedCalls: 4454 },
+        { day: 'Thu', ecoWh: 1760, stdWh: 4950, waterMl: 5985, avoidedCalls: 5204 },
+        { day: 'Fri', ecoWh: 1910, stdWh: 5360, waterMl: 6480, avoidedCalls: 5636 },
+        { day: 'Sat', ecoWh: 1530, stdWh: 4300, waterMl: 5200, avoidedCalls: 4522 },
+        { day: 'Sun', ecoWh: 1650, stdWh: 4620, waterMl: 5605, avoidedCalls: 4872 },
+      ],
+      knowledgeBase: [
+        {
+          keywords: ['semantic', 'caching', 'reduce', 'inference', 'support', 'paraphrase'],
+          tier: 'PGVECTOR_SEMANTIC',
+          similarity: 0.956,
+          latencyMs: 16,
+          answer: 'Semantic AI caching converts incoming user prompts into dense vector embeddings (via Sentence Transformers) and searches a pgvector HNSW index using cosine similarity. When a new prompt is paraphrased—such as asking the same customer support or technical question in different words—EcoCache AI returns the verified cached answer in ~16 ms instead of running a full autoregressive LLM generation pass, reducing compute power draw by over 98% per hit.'
+        },
+        {
+          keywords: ['redis', 'eviction', 'allkeys-lru', 'memory', 'l1'],
+          tier: 'REDIS_EXACT',
+          similarity: 1.000,
+          latencyMs: 3,
+          answer: 'To configure Redis for L1 exact prompt caching in production, set `maxmemory-policy allkeys-lru` and define an explicit memory ceiling (e.g., `maxmemory 2gb`) in `redis.conf`. EcoCache hashes normalized prompts using SHA-256 keys with configurable TTLs so identical queries resolve in under 5 ms with negligible electrical overhead (~0.001 Wh).'
+        },
+        {
+          keywords: ['pgvector', 'hnsw', 'index', 'postgres', 'postgresql', 'migration'],
+          tier: 'PGVECTOR_SEMANTIC',
+          similarity: 0.941,
+          latencyMs: 19,
+          answer: 'In Supabase PostgreSQL with `pgvector`, create an HNSW cosine similarity index for low-latency semantic retrieval:\n\n```sql\nCREATE INDEX CONCURRENTLY idx_prompt_embeddings_hnsw\nON cache_entries USING hnsw (embedding vector_cosine_ops)\nWITH (m = 16, ef_construction = 64);\n```\n\nHNSW provides sub-20ms approximate nearest neighbor search while maintaining high recall above a 0.90 cosine similarity threshold.'
+        },
+        {
+          keywords: ['sla', 'uptime', 'enterprise', 'escalation'],
+          tier: 'PGVECTOR_SEMANTIC',
+          similarity: 0.964,
+          latencyMs: 15,
+          answer: 'Enterprise SLA guarantees 99.95% monthly gateway availability. Severity-1 incidents receive a 15-minute initial engineering response with continuous 30-minute status updates until full resolution.'
+        }
+      ],
+      requests: [
+        {
+          id: 'req_98f4a21c',
+          prompt: 'Summarize the Q3 enterprise SLA uptime guarantees and escalation windows.',
+          status: 'HIT',
+          tier: 'PGVECTOR_SEMANTIC',
+          similarity: 0.964,
+          provider: 'EcoCache',
+          latencyMs: 16,
+          timestamp: '2026-12-13 13:21:08',
+          ecoPowerWh: 0.004,
+          stdPowerWh: 0.330,
+          estWaterMl: 1.15,
+          responsePreview: 'Enterprise SLA guarantees 99.95% monthly uptime. Severity-1 incidents receive a 15-minute initial engineering response with continuous 30-minute status updates.',
+          metadata: { embedding_model: 'all-MiniLM-L6-v2', vector_index: 'hnsw_cosine', cache_ttl_sec: 86400, is_sandbox_fixture: true }
+        },
+        {
+          id: 'req_98f4a19b',
+          prompt: 'How do I configure Redis eviction policy to allkeys-lru in production?',
+          status: 'HIT',
+          tier: 'REDIS_EXACT',
+          similarity: 1.000,
+          provider: 'EcoCache',
+          latencyMs: 3,
+          timestamp: '2026-12-13 13:19:42',
+          ecoPowerWh: 0.001,
+          stdPowerWh: 0.330,
+          estWaterMl: 1.15,
+          responsePreview: 'Set `maxmemory-policy allkeys-lru` in redis.conf or run `CONFIG SET maxmemory-policy allkeys-lru` via redis-cli alongside an explicit `maxmemory` ceiling.',
+          metadata: { cache_key_hash: 'sha256:7d91e4...c10a', tier: 'L1_REDIS', cache_ttl_sec: 43200, is_sandbox_fixture: true }
+        },
+        {
+          id: 'req_98f4a14d',
+          prompt: 'Generate a PostgreSQL migration adding an HNSW cosine index on prompt_embeddings.',
+          status: 'MISS',
+          tier: 'NONE',
+          similarity: 0.781,
+          provider: 'Gemini',
+          latencyMs: 842,
+          timestamp: '2026-12-13 13:17:15',
+          ecoPowerWh: 0.330,
+          stdPowerWh: 0.330,
+          estWaterMl: 0,
+          responsePreview: 'CREATE INDEX CONCURRENTLY idx_prompt_embeddings_hnsw ON cache_entries USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64);',
+          metadata: { model: 'gemini-2.5-flash', highest_similarity_seen: 0.781, threshold: 0.90, stored_in_cache: true, is_sandbox_fixture: true }
+        },
+        {
+          id: 'req_98f4a08e',
+          prompt: 'What are the key differences between cosine distance and L2 distance in pgvector?',
+          status: 'HIT',
+          tier: 'PGVECTOR_SEMANTIC',
+          similarity: 0.938,
+          provider: 'EcoCache',
+          latencyMs: 19,
+          timestamp: '2026-12-13 13:14:51',
+          ecoPowerWh: 0.004,
+          stdPowerWh: 0.330,
+          estWaterMl: 1.15,
+          responsePreview: 'Cosine distance (<=>) measures angular orientation independent of vector magnitude, making it ideal for normalized Sentence Transformer embeddings, whereas L2 (<->) measures Euclidean magnitude.',
+          metadata: { embedding_model: 'all-MiniLM-L6-v2', vector_index: 'hnsw_cosine', threshold: 0.90, is_sandbox_fixture: true }
+        },
+        {
+          id: 'req_98f4a02a',
+          prompt: 'Draft a customer-facing incident postmortem template for API latency spikes.',
+          status: 'MISS',
+          tier: 'NONE',
+          similarity: 0.812,
+          provider: 'Gemini',
+          latencyMs: 915,
+          timestamp: '2026-12-13 13:11:04',
+          ecoPowerWh: 0.330,
+          stdPowerWh: 0.330,
+          estWaterMl: 0,
+          responsePreview: '## Incident Summary\n- **Date & Duration:** ...\n- **Impact:** Elevated p95 gateway latency.\n- **Root Cause:** Connection pool saturation...',
+          metadata: { model: 'gemini-2.5-flash', highest_similarity_seen: 0.812, threshold: 0.90, stored_in_cache: true, is_sandbox_fixture: true }
+        },
+        {
+          id: 'req_98f49f7c',
+          prompt: 'Explain semantic caching benefits for high-volume customer support bots.',
+          status: 'HIT',
+          tier: 'PGVECTOR_SEMANTIC',
+          similarity: 0.951,
+          provider: 'EcoCache',
+          latencyMs: 14,
+          timestamp: '2026-12-13 13:08:29',
+          ecoPowerWh: 0.004,
+          stdPowerWh: 0.330,
+          estWaterMl: 1.15,
+          responsePreview: 'Semantic caching recognizes paraphrased user questions using dense vector embeddings, resolving repetitive inquiries in <20ms without redundant LLM token generation.',
+          metadata: { embedding_model: 'all-MiniLM-L6-v2', vector_index: 'hnsw_cosine', is_sandbox_fixture: true }
+        }
+      ]
+    };
+
+    const state = {
+      // Top-level screen: 'app' | 'landing'
+      viewMode: 'app',
+
+      // Dual Interface Experience: 'basic' | 'professional'
+      // Basic: Clean AI answer-only experience without telemetry clutter
+      // Professional: Full cache hit/miss, power comparison, latency, and JSON telemetry
+      uiExperienceMode: 'professional',
+
+      // Active Sidebar Tab: 'prompt' | 'history' | 'power' | 'sustainability' | 'cache' | 'settings'
+      activeTab: 'prompt',
+      mobileSidebarOpen: false,
+      sidebarSessionExpanded: false,
+
+      // Conversational AI Prompt Workspace state
+      promptInput: '',
+      promptLoading: false,
+      loadingStageText: '',
+      activeAbortController: null,
+      backendMode: 'live', // 'sandbox' | 'live'
+      liveBackendError: null,
+      expandedJsonIds: {}, // Tracks which assistant messages have Raw JSON expanded
+      chatMessages: [], // Array of { id, role: 'user' | 'assistant', content, telemetry? }
+      sessionStats: {
+        promptsCount: 0,
+        cacheHits: 0,
+        redisHits: 0,
+        semanticHits: 0,
+        cacheMisses: 0,
+        ecoPowerUsedWh: 0,
+        standardAiPowerWh: 0,
+        waterSavedMl: 0,
+      },
+      // Local session cache so repeated prompts in the session automatically hit L1 Redis
+      sessionPromptMemory: {},
+
+      // Request History filters
+      reqSearch: '',
+      reqStatusFilter: 'ALL',
+      reqProviderFilter: 'ALL',
+      reqSortBy: 'timestamp_desc',
+      reqPage: 1,
+      reqPerPage: 6,
+
+      // Settings state
+      apiBaseUrl: location.protocol.startsWith('http') ? location.origin : 'http://localhost:8000',
+      queryEndpointPath: '/api/v1/query',
+      similarityThreshold: 0.90,
+      compactTables: false,
+    };
+
+    /**
+     * =========================================================================
+     * 2. HELPER UTILITIES, LIVE AGGREGATION & SVG ICON LIBRARY
+     * =========================================================================
+     */
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      const toastMsg = document.getElementById('toastMsg');
+      toastMsg.textContent = message;
+      toast.classList.remove('hidden');
+      toast.classList.add('flex');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+        toast.classList.remove('flex');
+      }, 2800);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    /**
+     * Live Cross-View Aggregator:
+     * Merges the baseline fixture dataset with every live/sandbox prompt
+     * executed in the user's current session so Power Usage, Cache Performance,
+     * and Water/Carbon Impact stay synchronized in real time.
+     */
+    function getLiveAggregatedMetrics() {
+      const baseOv = DEMO_FIXTURE_DATA.overview;
+      const baseAn = DEMO_FIXTURE_DATA.analytics;
+      const sess = state.sessionStats;
+
+      const totalRequests = baseOv.totalRequests + sess.promptsCount;
+      const cacheHits = baseOv.cacheHits + sess.cacheHits;
+      const cacheMisses = baseOv.cacheMisses + sess.cacheMisses;
+      const cacheHitRate = totalRequests > 0 ? ((cacheHits / totalRequests) * 100) : 0;
+      const cacheMissRate = totalRequests > 0 ? ((cacheMisses / totalRequests) * 100) : 0;
+
+      const ecoKwhUsed = baseOv.estimatedEcoCacheKwhUsed + (sess.ecoPowerUsedWh / 1000);
+      const stdKwhUsed = baseOv.estimatedStandardAiKwh + (sess.standardAiPowerWh / 1000);
+      const energyKwhSaved = Math.max(0, stdKwhUsed - ecoKwhUsed);
+      const waterLitersSaved = baseOv.estimatedWaterLitersSaved + (sess.waterSavedMl / 1000);
+
+      const redisHits = baseAn.redisHitCount + sess.redisHits;
+      const semanticHits = baseAn.semanticHitCount + sess.semanticHits;
+      const totalCacheEntries = baseAn.totalCacheEntries + sess.cacheMisses;
+      const semanticEntries = baseAn.semanticEntries + sess.cacheMisses;
+
+      return {
+        totalRequests,
+        cacheHits,
+        cacheMisses,
+        cacheHitRate: Number(cacheHitRate.toFixed(1)),
+        cacheMissRate: Number(cacheMissRate.toFixed(1)),
+        ecoKwhUsed,
+        stdKwhUsed,
+        energyKwhSaved,
+        waterLitersSaved,
+        redisHits,
+        semanticHits,
+        redisHitShare: totalRequests > 0 ? Number(((redisHits / totalRequests) * 100).toFixed(1)) : 0,
+        semanticHitShare: totalRequests > 0 ? Number(((semanticHits / totalRequests) * 100).toFixed(1)) : 0,
+        totalCacheEntries,
+        semanticEntries,
+      };
+    }
+
+    const Icons = {
+      logo: `<svg class="w-5 h-5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v3m0 12v3M3 12h3m12 0h3m-3.636-6.364-2.121 2.121m-6.486 6.486-2.121 2.121m0-10.728 2.121 2.121m6.486 6.486 2.121 2.121"/><circle cx="12" cy="12" r="4" class="fill-emerald-500/20"/></svg>`,
+      sparkles: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456Z"/></svg>`,
+      bolt: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>`,
+      leaf: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>`,
+      database: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>`,
+      history: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path stroke-linecap="round" stroke-linejoin="round" d="M3 3v5h5"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 7v5l3 2"/></svg>`,
+      settings: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>`,
+      send: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6 6 6-6 6"/></svg>`,
+      stop: `<svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>`,
+      plus: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14m-7-7h14"/></svg>`,
+      info: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path stroke-linecap="round" d="M12 16v-4m0-4h.01"/></svg>`,
+      menu: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M4 6h16M4 12h16M4 18h16"/></svg>`,
+      arrowRight: `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6 6 6-6 6"/></svg>`,
+      code: `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg>`,
+      globe: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
+      chevronUp: `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m18 15-6-6-6 6"/></svg>`,
+      chevronDown: `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/></svg>`,
+    };
+
+    /**
+     * =========================================================================
+     * 3. REQUEST DETAIL MODAL HANDLER (WITH DIRECT RE-RUN ACTION)
+     * =========================================================================
+     */
+    function openRequestModal(reqId) {
+      const item = DEMO_FIXTURE_DATA.requests.find(r => r.id === reqId);
+      if (!item) return;
+
+      const modal = document.getElementById('detailModal');
+      const title = document.getElementById('modalTitle');
+      const body = document.getElementById('modalBody');
+
+      title.textContent = item.id;
+      const isHit = item.status === 'HIT';
+      const savedWh = Math.max(0, item.stdPowerWh - item.ecoPowerWh);
+
+      body.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${isHit ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">
+              <span class="w-1.5 h-1.5 rounded-full ${isHit ? 'bg-emerald-500' : 'bg-amber-500'}"></span>
+              CACHE ${item.status}
+            </span>
+            <span class="px-2.5 py-1 rounded-full text-xs font-mono bg-slate-100 text-slate-700 border border-slate-200">
+              ${escapeHtml(item.tier)}
+            </span>
+            <span class="px-2.5 py-1 rounded-full text-xs font-mono bg-slate-900 text-white">
+              ${item.latencyMs} ms
+            </span>
+          </div>
+
+          <button id="rerunModalPromptBtn" data-prompt-text="${escapeHtml(item.prompt)}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+            <span>Re-run in AI Prompt</span>
+            ${Icons.arrowRight}
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60">
+            <div class="text-xs text-slate-500">EcoCache Power Used (Est.)</div>
+            <div class="mt-1 font-semibold font-mono-num text-emerald-700">${item.ecoPowerWh.toFixed(3)} Wh</div>
+          </div>
+          <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60">
+            <div class="text-xs text-slate-500">Standard AI Baseline (Est.)</div>
+            <div class="mt-1 font-semibold font-mono-num text-slate-900">${item.stdPowerWh.toFixed(3)} Wh</div>
+          </div>
+          <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60">
+            <div class="text-xs text-slate-500">Net Power Avoided (Est.)</div>
+            <div class="mt-1 font-semibold font-mono-num text-emerald-700">${savedWh.toFixed(3)} Wh</div>
+          </div>
+          <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60">
+            <div class="text-xs text-slate-500">Cosine Similarity</div>
+            <div class="mt-1 font-semibold font-mono-num text-slate-900">${item.similarity.toFixed(3)}</div>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">User Prompt</label>
+          <div class="p-3.5 rounded-xl border border-slate-200 bg-white text-slate-800 leading-relaxed">
+            ${escapeHtml(item.prompt)}
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">Returned Response</label>
+          <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 font-mono text-xs leading-relaxed whitespace-pre-wrap">${escapeHtml(item.responsePreview)}</div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">Gateway Metadata (JSON)</label>
+          <pre class="p-3.5 rounded-xl bg-slate-900 text-emerald-300 font-mono text-xs overflow-x-auto leading-relaxed">${escapeHtml(JSON.stringify(item.metadata, null, 2))}</pre>
+        </div>
+      `;
+
+      modal.classList.remove('hidden');
+
+      const rerunBtn = document.getElementById('rerunModalPromptBtn');
+      if (rerunBtn) {
+        rerunBtn.addEventListener('click', () => {
+          const text = rerunBtn.getAttribute('data-prompt-text');
+          closeRequestModal();
+          state.viewMode = 'app';
+          state.activeTab = 'prompt';
+          handlePromptSubmit(text);
+        });
+      }
+    }
+
+    function closeRequestModal() {
+      document.getElementById('detailModal').classList.add('hidden');
+    }
+
+    document.getElementById('closeModalBtn').addEventListener('click', closeRequestModal);
+    document.getElementById('detailBackdrop').addEventListener('click', closeRequestModal);
+
+    /**
+     * =========================================================================
+     * 4. PRODUCT OVERVIEW LANDING PAGE ("Make Every AI Request Count.")
+     * Accessible anytime from the sidebar so stakeholders can view the product
+     * narrative, architecture flow, and tech stack without cluttering the app.
+     * =========================================================================
+     */
+    function renderLandingPage() {
+      return `
+        <div class="min-h-screen flex flex-col bg-white text-slate-900">
+          <!-- Top Navigation -->
+          <header class="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-slate-200/80">
+            <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+              <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-slate-900 flex items-center justify-center shadow-sm">
+                  ${Icons.logo}
+                </div>
+                <span class="font-bold text-lg tracking-tight text-slate-900">EcoCache <span class="text-emerald-600">AI</span></span>
+              </div>
+
+              <nav class="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600">
+                <a href="#how-it-works" class="hover:text-slate-900 transition">How It Works</a>
+                <a href="#dual-experience" class="hover:text-slate-900 transition">Basic &amp; Pro Modes</a>
+                <a href="#tech-stack" class="hover:text-slate-900 transition">Stack</a>
+              </nav>
+
+              <div class="flex items-center gap-2.5">
+                <button data-launch-mode="basic" class="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium transition">
+                  Open Basic UI
+                </button>
+                <button data-launch-mode="professional" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-medium shadow-sm transition">
+                  Open Pro Dashboard
+                </button>
+              </div>
+            </div>
+          </header>
+
+          <!-- Hero Section -->
+          <section class="relative overflow-hidden border-b border-slate-200/80 bg-slate-50/60">
+            <div class="max-w-6xl mx-auto px-4 sm:px-6 py-16 sm:py-24 grid lg:grid-cols-12 gap-12 items-center">
+              <div class="lg:col-span-7 space-y-6">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-medium">
+                  <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                  <span>Semantic AI Caching Infrastructure</span>
+                </div>
+
+                <h1 class="text-4xl sm:text-5xl font-bold tracking-tight text-slate-900 leading-[1.12]">
+                  Make Every AI Request Count.
+                </h1>
+
+                <p class="text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl">
+                  EcoCache AI sits between your applications and LLM providers—resolving identical prompts via Redis and semantically similar prompts via <code class="text-xs font-mono bg-slate-200/70 px-1.5 py-0.5 rounded text-slate-800">pgvector</code> so you avoid redundant inference latency and estimated energy consumption.
+                </p>
+
+                <div class="flex flex-wrap items-center gap-3 pt-1">
+                  <button data-launch-mode="professional" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold shadow-sm transition">
+                    <span>Launch Interactive Workspace</span>
+                    ${Icons.arrowRight}
+                  </button>
+                  <a href="#how-it-works" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-sm font-semibold transition">
+                    <span>How It Works</span>
+                  </a>
+                </div>
+              </div>
+
+              <!-- Architecture Summary Card -->
+              <div class="lg:col-span-5">
+                <div class="rounded-2xl bg-slate-900 text-white p-6 shadow-xl border border-slate-800 space-y-4">
+                  <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                    <span class="text-xs font-mono uppercase tracking-wider text-emerald-400">Gateway Routing Flow</span>
+                    <span class="text-xs font-mono text-slate-400">FastAPI + Redis + pgvector</span>
+                  </div>
+
+                  <div class="space-y-3 text-xs">
+                    <div class="p-3.5 rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-between">
+                      <div>
+                        <div class="font-semibold text-white">1. L1 Exact Match (Redis)</div>
+                        <div class="text-slate-400 mt-0.5">SHA-256 prompt lookup</div>
+                      </div>
+                      <span class="font-mono text-emerald-400 font-semibold">~0.001 Wh · &lt;5ms</span>
+                    </div>
+
+                    <div class="p-3.5 rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-between">
+                      <div>
+                        <div class="font-semibold text-white">2. L2 Semantic Match (pgvector)</div>
+                        <div class="text-slate-400 mt-0.5">Sentence Transformers HNSW search</div>
+                      </div>
+                      <span class="font-mono text-emerald-400 font-semibold">~0.004 Wh · ~18ms</span>
+                    </div>
+
+                    <div class="p-3.5 rounded-xl bg-slate-800/40 border border-slate-700/70 flex items-center justify-between">
+                      <div>
+                        <div class="font-semibold text-slate-200">3. Cache Miss Fallback (Gemini)</div>
+                        <div class="text-slate-400 mt-0.5">Generates &amp; indexes response</div>
+                      </div>
+                      <span class="font-mono text-slate-300">~0.330 Wh · ~850ms</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Dual Interface Highlight -->
+          <section id="dual-experience" class="py-16 border-b border-slate-200/80">
+            <div class="max-w-6xl mx-auto px-4 sm:px-6 space-y-8">
+              <div class="max-w-2xl">
+                <span class="text-xs font-mono font-semibold uppercase tracking-wider text-emerald-600">Adaptive User Interface</span>
+                <h2 class="mt-2 text-2xl sm:text-3xl font-bold text-slate-900">Built for both everyday users and infrastructure engineers</h2>
+              </div>
+
+              <div class="grid md:grid-cols-2 gap-6">
+                <div class="p-6 rounded-2xl border border-slate-200 bg-slate-50/50 space-y-3">
+                  <span class="inline-block text-xs font-mono px-2.5 py-1 rounded-md bg-white border border-slate-200 text-slate-700">Basic Mode</span>
+                  <h3 class="text-lg font-semibold text-slate-900">Distraction-Free AI Answers</h3>
+                  <p class="text-sm text-slate-600 leading-relaxed">
+                    Designed for end users who simply want fast, clean answers without telemetry badges, power figures, or JSON metadata cluttering the conversation.
+                  </p>
+                  <button data-launch-mode="basic" class="pt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800">
+                    <span>Try Basic Mode</span>
+                    ${Icons.arrowRight}
+                  </button>
+                </div>
+
+                <div class="p-6 rounded-2xl border border-emerald-200 bg-emerald-50/30 space-y-3">
+                  <span class="inline-block text-xs font-mono px-2.5 py-1 rounded-md bg-slate-900 text-emerald-400">Professional Mode</span>
+                  <h3 class="text-lg font-semibold text-slate-900">Full Cache, Power &amp; Vector Telemetry</h3>
+                  <p class="text-sm text-slate-600 leading-relaxed">
+                    Inspect L1/L2 cache hits, cosine similarity scores, EcoCache vs. Normal AI power savings, interactive analytics charts, and raw gateway JSON payloads.
+                  </p>
+                  <button data-launch-mode="professional" class="pt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800">
+                    <span>Try Professional Mode</span>
+                    ${Icons.arrowRight}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Tech Stack -->
+          <section id="tech-stack" class="py-12 bg-slate-900 text-white mt-auto">
+            <div class="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <div class="font-bold text-base">EcoCache <span class="text-emerald-400">AI</span></div>
+                <p class="text-xs text-slate-400 mt-0.5">Next.js · TypeScript · Tailwind CSS · FastAPI · Redis · Supabase pgvector · Gemini API</p>
+              </div>
+              <button data-launch-mode="professional" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition">
+                Return to Application
+              </button>
+            </div>
+          </section>
+        </div>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * 5. CATEGORIZED SIDEBAR + DUAL-MODE APP SHELL RENDERER
+     * Supports 'basic' (clean answer-only workspace) and 'professional'
+     * (full telemetry, categorized energy & cache analytics).
+     * =========================================================================
+     */
+    function renderAppShell() {
+      const isBasic = state.uiExperienceMode === 'basic';
+
+      // In Basic Mode, keep sidebar focused strictly on Workspace + mode upgrade card
+      const navCategories = isBasic
+        ? [
+            {
+              category: 'Workspace',
+              items: [
+                { id: 'prompt', label: 'AI Prompt', icon: Icons.sparkles },
+                { id: 'history', label: 'Prompt History', icon: Icons.history },
+              ]
+            }
+          ]
+        : [
+            {
+              category: 'Workspace',
+              items: [
+                { id: 'prompt', label: 'AI Prompt', icon: Icons.sparkles },
+                { id: 'history', label: 'Prompt History', icon: Icons.history },
+              ]
+            },
+            {
+              category: 'Energy & Sustainability',
+              items: [
+                { id: 'power', label: 'Power Usage & Comparison', icon: Icons.bolt },
+                { id: 'sustainability', label: 'Water & Carbon Impact', icon: Icons.leaf },
+              ]
+            },
+            {
+              category: 'Cache Infrastructure',
+              items: [
+                { id: 'cache', label: 'Cache Performance', icon: Icons.database },
+                { id: 'settings', label: 'System Settings', icon: Icons.settings },
+              ]
+            }
+          ];
+
+      // Ensure if user switches to Basic while on a Pro-only tab, they land cleanly on AI Prompt
+      if (isBasic && !['prompt', 'history'].includes(state.activeTab)) {
+        state.activeTab = 'prompt';
+      }
+
+      const headerMeta = {
+        prompt: { title: 'EcoCache AI', subtitle: isBasic ? 'Clean AI Assistant' : 'Semantic AI Prompt Workspace', isCleanPrompt: true },
+        history: { title: 'Prompt History', subtitle: isBasic ? 'Your recent questions and answers.' : 'Audit cache hits, misses, latency, and per-request power estimates.' },
+        power: { title: 'Power Usage & Standard AI Comparison', subtitle: 'Compare EcoCache energy consumption against an uncached baseline AI model.' },
+        sustainability: { title: 'Water & Carbon Impact (Estimated)', subtitle: 'Modeled cooling water and CO₂e avoided via cache reuse.' },
+        cache: { title: 'Cache Performance & Vector Telemetry', subtitle: 'Two-tier Redis exact match and Supabase pgvector semantic search metrics.' },
+        settings: { title: 'System & Backend Configuration', subtitle: 'Configure FastAPI gateway URL, similarity threshold, and execution mode.' },
+      };
+
+      const currentMeta = headerMeta[state.activeTab] || headerMeta.prompt;
+      const sess = state.sessionStats;
+      const sessionSavedWh = Math.max(0, sess.standardAiPowerWh - sess.ecoPowerUsedWh);
+      const sessionSavedPct = sess.standardAiPowerWh > 0
+        ? Math.round((sessionSavedWh / sess.standardAiPowerWh) * 100)
+        : 0;
+
+      let activeViewHtml = '';
+      if (state.activeTab === 'prompt') activeViewHtml = renderPromptWorkspace();
+      else if (state.activeTab === 'history') activeViewHtml = renderRequestsTab();
+      else if (state.activeTab === 'power') activeViewHtml = renderPowerUsageTab();
+      else if (state.activeTab === 'sustainability') activeViewHtml = renderSustainabilityTab();
+      else if (state.activeTab === 'cache') activeViewHtml = renderCacheAnalyticsTab();
+      else if (state.activeTab === 'settings') activeViewHtml = renderSettingsTab();
+
+      return `
+        <div class="min-h-screen flex bg-slate-50">
+          <!-- Mobile Sidebar Backdrop -->
+          ${state.mobileSidebarOpen ? `<div id="mobileSidebarBackdrop" class="fixed inset-0 z-30 bg-slate-900/50 lg:hidden"></div>` : ''}
+
+          <!-- Categorized Left Sidebar -->
+          <aside class="fixed inset-y-0 left-0 z-40 max-w-[268px] w-full bg-slate-900 text-slate-300 flex flex-col border-r border-slate-800 transform transition-transform duration-200 lg:translate-x-0 lg:static lg:inset-auto ${state.mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'}">
+            <!-- Brand Header + New Prompt Button -->
+            <div class="p-4 border-b border-slate-800 space-y-3">
+              <div class="flex items-center justify-between">
+                <button data-tab="prompt" class="flex items-center gap-2.5 text-left">
+                  <div class="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center">
+                    ${Icons.logo}
+                  </div>
+                  <div>
+                    <div class="text-sm font-bold text-white tracking-tight">EcoCache <span class="text-emerald-400">AI</span></div>
+                    <div class="text-[10px] font-mono text-slate-400">${isBasic ? 'Basic Workspace' : 'Pro Telemetry Suite'}</div>
+                  </div>
+                </button>
+
+                <button id="openLandingBtn" title="Product Overview" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition" aria-label="View Product Overview">
+                  ${Icons.globe}
+                </button>
+              </div>
+
+              <button id="newPromptSessionBtn" class="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm transition">
+                ${Icons.plus}
+                <span>New Prompt</span>
+              </button>
+            </div>
+
+            <!-- Categorized Navigation Groups -->
+            <nav class="flex-1 px-3 py-3 space-y-4 overflow-y-auto" aria-label="Sidebar Categories">
+              ${navCategories.map(group => `
+                <div>
+                  <div class="px-3 pb-1 text-[10px] font-mono font-semibold uppercase tracking-wider text-slate-500">
+                    ${group.category}
+                  </div>
+                  <div class="space-y-0.5">
+                    ${group.items.map(item => {
+                      const active = state.activeTab === item.id;
+                      return `
+                        <button data-tab="${item.id}" class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium transition ${active ? 'bg-slate-800 text-white border border-slate-700/80 shadow-sm' : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'}">
+                          <span class="flex items-center gap-2.5">
+                            <span class="${active ? 'text-emerald-400' : 'text-slate-400'}">${item.icon}</span>
+                            <span>${item.label}</span>
+                          </span>
+                          ${!isBasic && item.id === 'power' && sess.promptsCount > 0 ? `<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">-${sessionSavedPct}%</span>` : ''}
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+              `).join('')}
+
+              ${isBasic ? `
+                <div class="mx-1 p-3.5 rounded-xl bg-slate-800/60 border border-slate-700/70 space-y-2">
+                  <div class="text-xs font-semibold text-white">Want power &amp; cache data?</div>
+                  <p class="text-[11px] text-slate-400 leading-relaxed">
+                    Switch to <strong>Professional</strong> mode to inspect cache hit rates, EcoCache vs. Normal AI power draw, and vector similarity metrics.
+                  </p>
+                  <button data-ui-mode="professional" class="w-full py-1.5 px-2.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-emerald-300 text-xs font-medium transition">
+                    Switch to Professional
+                  </button>
+                </div>
+              ` : ''}
+            </nav>
+
+            <!-- Compact Collapsible Session Power Bar (Professional Mode Only) -->
+            ${!isBasic ? `
+              <div class="p-3 border-t border-slate-800 bg-slate-950/50">
+                <div class="rounded-xl bg-slate-800/90 border border-slate-700/80 overflow-hidden">
+                  <button id="toggleSidebarSessionBtn" class="w-full px-3 py-2.5 flex items-center justify-between text-left hover:bg-slate-800 transition">
+                    <div class="flex items-center gap-2">
+                      <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                      <span class="text-[11px] font-mono font-semibold text-white">Session: ${sess.ecoPowerUsedWh.toFixed(3)} Wh</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                      <span class="text-[10px] font-mono text-emerald-400">-${sessionSavedPct}%</span>
+                      <span class="text-slate-400">${state.sidebarSessionExpanded ? Icons.chevronDown : Icons.chevronUp}</span>
+                    </div>
+                  </button>
+
+                  ${state.sidebarSessionExpanded ? `
+                    <div class="px-3 pb-3 pt-1 border-t border-slate-700/70 space-y-1.5 text-xs">
+                      <div class="flex items-center justify-between">
+                        <span class="text-slate-400">EcoCache Used</span>
+                        <span class="font-mono-num font-semibold text-emerald-400">${sess.ecoPowerUsedWh.toFixed(3)} Wh</span>
+                      </div>
+                      <div class="flex items-center justify-between">
+                        <span class="text-slate-400">Normal AI Baseline</span>
+                        <span class="font-mono-num text-slate-300">${sess.standardAiPowerWh.toFixed(3)} Wh</span>
+                      </div>
+                      <div class="flex items-center justify-between pt-1 border-t border-slate-700/70 text-[11px]">
+                        <span class="text-slate-400">Saved (${sess.promptsCount} reqs)</span>
+                        <span class="font-mono-num font-semibold text-white">${sessionSavedWh.toFixed(3)} Wh</span>
+                      </div>
+                      <button data-tab="power" class="w-full pt-1 text-left text-[11px] font-medium text-emerald-400 hover:text-emerald-300 inline-flex items-center justify-between">
+                        <span>Open Power Comparison</span>
+                        ${Icons.arrowRight}
+                      </button>
+                    </div>
+                  ` : ''}
+                </div>
+              </div>
+            ` : ''}
+          </aside>
+
+          <!-- Main Content Column -->
+          <div class="flex-1 flex flex-col min-w-0">
+            <!-- Top Header Bar with Basic / Professional Segmented Switch -->
+            <header class="sticky top-0 z-20 h-14 bg-white/95 backdrop-blur border-b border-slate-200/80 px-4 sm:px-6 flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3 min-w-0">
+                <button id="openMobileSidebarBtn" class="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100" aria-label="Open navigation">
+                  ${Icons.menu}
+                </button>
+                <div class="flex items-center gap-2.5 truncate">
+                  <span class="text-sm font-semibold text-slate-900 truncate">${currentMeta.title}</span>
+                  ${!currentMeta.isCleanPrompt ? `<span class="hidden md:inline text-xs text-slate-400 truncate">— ${currentMeta.subtitle}</span>` : ''}
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2.5 shrink-0">
+                <!-- Interface Experience Switch: Basic vs Professional -->
+                <div class="inline-flex rounded-xl border border-slate-200 p-0.5 bg-slate-100 text-xs" role="group" aria-label="Interface Complexity Mode">
+                  <button data-ui-mode="basic" class="px-3 py-1 rounded-lg font-medium transition ${isBasic ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'}">
+                    Basic
+                  </button>
+                  <button data-ui-mode="professional" class="px-3 py-1 rounded-lg font-medium transition ${!isBasic ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-500 hover:text-slate-800'}">
+                    Professional
+                  </button>
+                </div>
+
+                <!-- Execution Source Switch (Shown in Professional Mode) -->
+                ${!isBasic ? `
+                  <div class="hidden sm:inline-flex rounded-xl border border-slate-200 p-0.5 bg-slate-100 text-[11px]" role="group" aria-label="Backend Execution Mode">
+                    <button data-backend-mode="sandbox" class="px-2.5 py-1 rounded-lg font-medium transition ${state.backendMode === 'sandbox' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'}">
+                      Local Sandbox
+                    </button>
+                    <button data-backend-mode="live" class="px-2.5 py-1 rounded-lg font-medium transition ${state.backendMode === 'live' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-500 hover:text-slate-800'}">
+                      Live FastAPI
+                    </button>
+                  </div>
+                ` : ''}
+              </div>
+            </header>
+
+            <!-- Active Tab Body -->
+            ${state.activeTab === 'prompt'
+              ? activeViewHtml
+              : `<main class="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto space-y-6">${activeViewHtml}</main>`
+            }
+          </div>
+        </div>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * 6. MAIN VIEW: DUAL-MODE AI PROMPT WORKSPACE
+     * - Basic Mode: Ultra-clean AI Q&A only (no metrics, badges, or power numbers).
+     * - Professional Mode: Step-by-step routing stages, AbortController cancel,
+     *   cache hit/miss tags, latency, power comparison, and JSON metadata toggle.
+     * =========================================================================
+     */
+    function renderPromptWorkspace() {
+      const hasMessages = state.chatMessages.length > 0;
+      const isBasic = state.uiExperienceMode === 'basic';
+
+      const samplePrompts = [
+        'Explain how semantic AI caching reduces redundant LLM inference.',
+        'How do I configure Redis eviction policy to allkeys-lru in production?',
+        'Generate a PostgreSQL migration adding an HNSW cosine index on prompt_embeddings.',
+        'Summarize the Q3 enterprise SLA uptime guarantees and escalation windows.'
+      ];
+
+      return `
+        <main class="flex-1 flex flex-col justify-between bg-white">
+          ${!hasMessages ? `
+            <!-- Ultra-Clean Centered Prompt Entry Screen -->
+            <div class="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-12 max-w-3xl w-full mx-auto">
+              ${!isBasic ? `
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-medium mb-5">
+                  <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                  <span>EcoCache AI · Professional Telemetry Active</span>
+                </div>
+              ` : ''}
+
+              <h1 class="text-2xl sm:text-4xl font-semibold tracking-tight text-slate-900 text-center">
+                What can I help you with today?
+              </h1>
+              <p class="mt-2.5 text-sm text-slate-500 text-center max-w-lg">
+                ${isBasic
+                  ? 'Ask any question below for a fast, clean response.'
+                  : 'Ask anything. Identical and semantically similar prompts resolve from cache in milliseconds—avoiding unnecessary AI compute power.'}
+              </p>
+
+              <!-- Primary Prompt Box -->
+              <div class="mt-8 w-full">
+                ${renderPromptComposerBox(true)}
+              </div>
+
+              <!-- Sample Prompt Pills -->
+              <div class="mt-6 w-full">
+                <div class="text-[11px] font-mono uppercase tracking-wider text-slate-400 text-center mb-2.5">
+                  ${isBasic ? 'Suggested prompts' : 'Try a sample prompt (repeat or paraphrase to observe cache reuse)'}
+                </div>
+                <div class="grid sm:grid-cols-2 gap-2">
+                  ${samplePrompts.map(sp => `
+                    <button data-quick-prompt="${escapeHtml(sp)}" class="text-left p-3 rounded-xl border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/30 text-xs text-slate-700 transition leading-snug">
+                      ${escapeHtml(sp)}
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+          ` : `
+            <!-- Active Conversational Thread -->
+            <div id="chatScrollArea" class="flex-1 overflow-y-auto px-4 sm:px-6 py-8">
+              <div class="max-w-3xl mx-auto space-y-6">
+                ${state.liveBackendError ? `
+                  <div class="p-4 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-900 space-y-1">
+                    <div class="font-semibold">Live FastAPI Backend Unreachable (${escapeHtml(state.apiBaseUrl)})</div>
+                    <p>${escapeHtml(state.liveBackendError)}</p>
+                    <p class="text-red-700 pt-0.5">No simulated AI answer was generated. Start your FastAPI server or switch to <strong>Local Sandbox</strong> mode.</p>
+                  </div>
+                ` : ''}
+
+                ${state.chatMessages.map(msg => {
+                  if (msg.role === 'user') {
+                    return `
+                      <div class="flex justify-end">
+                        <div class="max-w-[85%] sm:max-w-xl px-4 py-3 rounded-2xl bg-slate-900 text-white text-sm leading-relaxed shadow-xs">
+                          ${escapeHtml(msg.content)}
+                        </div>
+                      </div>
+                    `;
+                  }
+
+                  // BASIC MODE: Clean answer only—no telemetry, power numbers, or badges
+                  if (isBasic) {
+                    return `
+                      <div class="flex items-start gap-3.5">
+                        <div class="w-8 h-8 rounded-xl bg-slate-900 flex items-center justify-center shrink-0 mt-0.5">
+                          ${Icons.logo}
+                        </div>
+                        <div class="flex-1 min-w-0">
+                          <div class="text-sm text-slate-800 leading-relaxed whitespace-pre-wrap bg-slate-50/80 border border-slate-200/80 rounded-2xl p-4">
+                            ${escapeHtml(msg.content)}
+                          </div>
+                        </div>
+                      </div>
+                    `;
+                  }
+
+                  // PROFESSIONAL MODE: Full cache resolution, power comparison, and JSON metadata
+                  const t = msg.telemetry;
+                  const isHit = t.cacheStatus === 'HIT';
+                  const savedWh = Math.max(0, t.stdPowerWh - t.ecoPowerWh);
+                  const savedPct = t.stdPowerWh > 0 ? Math.round((savedWh / t.stdPowerWh) * 100) : 0;
+                  const jsonExpanded = Boolean(state.expandedJsonIds[msg.id]);
+
+                  return `
+                    <div class="flex items-start gap-3.5">
+                      <div class="w-8 h-8 rounded-xl bg-slate-900 flex items-center justify-center shrink-0 mt-0.5">
+                        ${Icons.logo}
+                      </div>
+                      <div class="flex-1 min-w-0 space-y-2.5">
+                        <!-- Top Source & Latency Pill -->
+                        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-semibold ${isHit ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-700 border border-slate-200'}">
+                              <span class="w-1.5 h-1.5 rounded-full ${isHit ? 'bg-emerald-500' : 'bg-slate-500'}"></span>
+                              ${isHit ? `Cache Hit · ${escapeHtml(t.tierLabel)}` : 'Fresh AI Inference · Gemini'}
+                            </span>
+                            <span class="font-mono text-slate-500">${t.latencyMs} ms</span>
+                            ${t.similarity != null ? `<span class="font-mono text-slate-400">· Similarity ${Number(t.similarity).toFixed(3)}</span>` : ''}
+                            ${t.isSandbox ? `<span class="font-mono text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded">Sandbox Simulation</span>` : `<span class="font-mono text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded">Live FastAPI</span>`}
+                          </div>
+
+                          <button data-toggle-json="${msg.id}" class="inline-flex items-center gap-1 font-mono text-[11px] text-slate-500 hover:text-slate-900 px-2 py-0.5 rounded border border-slate-200 bg-white">
+                            ${Icons.code}
+                            <span>${jsonExpanded ? 'Hide JSON' : 'Raw JSON'}</span>
+                          </button>
+                        </div>
+
+                        <!-- Clean Assistant Answer -->
+                        <div class="text-sm text-slate-800 leading-relaxed whitespace-pre-wrap bg-slate-50/70 border border-slate-200/80 rounded-2xl p-4">
+                          ${escapeHtml(msg.content)}
+                        </div>
+
+                        <!-- Expandable Raw JSON / Metadata Inspector -->
+                        ${jsonExpanded ? `
+                          <pre class="p-3.5 rounded-xl bg-slate-900 text-emerald-300 font-mono text-xs overflow-x-auto leading-relaxed">${escapeHtml(JSON.stringify(t.rawPayload, null, 2))}</pre>
+                        ` : ''}
+
+                        <!-- Compact Inline Power Comparison Pill -->
+                        <div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs">
+                          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600">
+                            <span class="inline-flex items-center gap-1 font-medium text-emerald-700">
+                              ${Icons.bolt}
+                              <span>EcoCache: <strong class="font-mono-num">${t.ecoPowerWh.toFixed(3)} Wh</strong></span>
+                            </span>
+                            <span class="text-slate-300">|</span>
+                            <span>Normal AI Baseline: <strong class="font-mono-num text-slate-800">${t.stdPowerWh.toFixed(3)} Wh</strong></span>
+                            <span class="text-emerald-700 font-medium">(${savedPct > 0 ? `-${savedPct}% power saved · Est.` : 'Indexed for future reuse · Est.'})</span>
+                          </div>
+                          <button data-tab="power" class="text-[11px] font-medium text-slate-500 hover:text-emerald-700 inline-flex items-center gap-1">
+                            <span>Full Power Breakdown</span>
+                            ${Icons.arrowRight}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+
+                ${state.promptLoading ? `
+                  <div class="flex items-center justify-between gap-3 pl-11 pr-2 py-2 rounded-xl bg-slate-50 border border-slate-200">
+                    <div class="flex items-center gap-2.5 text-xs text-slate-600 font-mono">
+                      <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+                      <span>${isBasic ? 'Generating response...' : escapeHtml(state.loadingStageText)}</span>
+                    </div>
+                    <button id="cancelPromptBtn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-red-50 text-slate-700 hover:text-red-700 border border-slate-300 text-xs font-medium transition">
+                      ${Icons.stop}
+                      <span>Cancel</span>
+                    </button>
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+
+            <!-- Sticky Bottom Prompt Bar -->
+            <div class="border-t border-slate-200/80 bg-white px-4 sm:px-6 py-4">
+              <div class="max-w-3xl mx-auto">
+                ${renderPromptComposerBox(false)}
+              </div>
+            </div>
+          `}
+        </main>
+      `;
+    }
+
+    function renderPromptComposerBox(isHero) {
+      const isBasic = state.uiExperienceMode === 'basic';
+      return `
+        <div class="rounded-2xl border border-slate-300 bg-white shadow-sm focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20 transition">
+          <textarea
+            id="mainPromptTextarea"
+            rows="${isHero ? 3 : 2}"
+            class="w-full px-4 pt-3.5 pb-2 bg-transparent text-sm text-slate-900 placeholder-slate-400 focus:outline-none resize-none"
+            placeholder="Ask EcoCache AI a question... (Press Enter to send, Shift+Enter for new line)"
+          >${escapeHtml(state.promptInput)}</textarea>
+
+          <div class="px-3.5 pb-3 pt-1 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-[11px] text-slate-400 font-mono">
+              ${isBasic
+                ? `<span>Press Enter to send</span>`
+                : `<span>${state.backendMode === 'live' ? `POST ${escapeHtml(state.apiBaseUrl)}${escapeHtml(state.queryEndpointPath)}` : 'Local Sandbox · Similarity ≥ ' + state.similarityThreshold.toFixed(2)}</span>`
+              }
+            </div>
+            <button
+              id="sendMainPromptBtn"
+              ${state.promptLoading ? 'disabled' : ''}
+              class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold shadow-xs transition"
+            >
+              <span>${state.promptLoading ? 'Processing...' : 'Send'}</span>
+              ${Icons.send}
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * 7. DEDICATED SIDEBAR TAB: POWER USAGE & STANDARD AI COMPARISON
+     * Dynamically updates as prompts are submitted + interactive hover tooltips.
+     * =========================================================================
+     */
+    function renderPowerUsageTab() {
+      const live = getLiveAggregatedMetrics();
+      const sess = state.sessionStats;
+      const series = DEMO_FIXTURE_DATA.activitySeries;
+      const maxStdWh = Math.max(0.001, ...series.map(s => s.stdWh));
+
+      const sessionSavedWh = Math.max(0, sess.standardAiPowerWh - sess.ecoPowerUsedWh);
+      const sessionSavedPct = sess.standardAiPowerWh > 0
+        ? ((sessionSavedWh / sess.standardAiPowerWh) * 100).toFixed(1)
+        : '0.0';
+
+      const overallSavedPct = live.stdKwhUsed > 0
+        ? ((live.energyKwhSaved / live.stdKwhUsed) * 100).toFixed(1)
+        : '0.0';
+
+      return `
+        <!-- Explicit Estimate Disclosure -->
+        <div class="p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200 flex items-start gap-3">
+          <div class="text-emerald-700 mt-0.5 shrink-0">${Icons.info}</div>
+          <div class="text-xs text-emerald-950 leading-relaxed">
+            <strong>Power Estimation Methodology:</strong> Energy values compare <strong>EcoCache AI</strong> (~0.001 Wh per Redis hit, ~0.004 Wh per semantic vector hit, ~0.33 Wh on cache miss) against a <strong>Standard Uncached AI Baseline</strong> (~0.33 Wh median LLM inference per prompt). Figures are modeled engineering estimates, not physical meter readings.
+          </div>
+        </div>
+
+        <!-- Live Current Session Power Comparison Banner -->
+        <div class="p-6 rounded-2xl bg-slate-900 text-white border border-slate-800 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-800">
+            <div>
+              <span class="text-[11px] font-mono uppercase tracking-wider text-emerald-400">Your Active Session Telemetry</span>
+              <h2 class="text-base font-semibold mt-0.5">Live Session Power: EcoCache vs. Normal AI</h2>
+            </div>
+            <span class="text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 border border-slate-700">
+              ${sess.promptsCount} Session Prompt${sess.promptsCount === 1 ? '' : 's'} (${sess.cacheHits} Hits / ${sess.cacheMisses} Misses)
+            </span>
+          </div>
+
+          <div class="mt-5 grid sm:grid-cols-3 gap-4">
+            <div class="p-4 rounded-xl bg-slate-800/80 border border-slate-700">
+              <div class="text-xs text-slate-400">EcoCache Power Used (Est.)</div>
+              <div class="mt-1.5 text-2xl font-bold font-mono-num text-emerald-400">${sess.ecoPowerUsedWh.toFixed(3)} Wh</div>
+              <div class="mt-1 text-[11px] text-slate-400">Modeled gateway + inference draw</div>
+            </div>
+
+            <div class="p-4 rounded-xl bg-slate-800/80 border border-slate-700">
+              <div class="text-xs text-slate-400">If Normal AI Was Used (Est.)</div>
+              <div class="mt-1.5 text-2xl font-bold font-mono-num text-white">${sess.standardAiPowerWh.toFixed(3)} Wh</div>
+              <div class="mt-1 text-[11px] text-slate-400">Uncached baseline (${sess.promptsCount} × 0.330 Wh)</div>
+            </div>
+
+            <div class="p-4 rounded-xl bg-emerald-950/60 border border-emerald-700/60">
+              <div class="text-xs text-emerald-300">Net Power Saved This Session (Est.)</div>
+              <div class="mt-1.5 text-2xl font-bold font-mono-num text-emerald-400">${sessionSavedWh.toFixed(3)} Wh</div>
+              <div class="mt-1 text-[11px] text-emerald-300/80">${sessionSavedPct}% reduction vs. standard AI</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Synchronized Cumulative Power KPI Cards -->
+        <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">EcoCache Total Power</span>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Est.</span>
+            </div>
+            <div class="mt-2.5 text-2xl font-bold font-mono-num text-emerald-600">${live.ecoKwhUsed.toFixed(3)} kWh</div>
+            <div class="mt-1 text-xs text-slate-400">Across ${live.totalRequests.toLocaleString()} total prompts</div>
+          </div>
+
+          <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">Normal AI Baseline Power</span>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">Est.</span>
+            </div>
+            <div class="mt-2.5 text-2xl font-bold font-mono-num text-slate-900">${live.stdKwhUsed.toFixed(3)} kWh</div>
+            <div class="mt-1 text-xs text-slate-400">Without semantic/exact caching</div>
+          </div>
+
+          <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">Total Energy Avoided</span>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Est.</span>
+            </div>
+            <div class="mt-2.5 text-2xl font-bold font-mono-num text-emerald-700">${live.energyKwhSaved.toFixed(3)} kWh</div>
+            <div class="mt-1 text-xs text-emerald-600 font-medium">${overallSavedPct}% total energy reduction</div>
+          </div>
+
+          <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">LLM Calls Avoided</span>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">Hits</span>
+            </div>
+            <div class="mt-2.5 text-2xl font-bold font-mono-num text-slate-900">${live.cacheHits.toLocaleString()}</div>
+            <div class="mt-1 text-xs text-slate-400">${live.cacheHitRate}% cache hit efficiency</div>
+          </div>
+        </div>
+
+        <!-- Side-by-Side Power Consumption Chart with Interactive Hover Tooltips -->
+        <div class="grid lg:grid-cols-12 gap-6">
+          <div class="lg:col-span-7 p-6 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-6">
+              <div>
+                <h3 class="text-sm font-semibold text-slate-900">24h Power Draw: Normal AI vs. EcoCache AI (Wh)</h3>
+                <p class="text-xs text-slate-500">Hover any time bucket to inspect exact power avoided</p>
+              </div>
+              <div class="flex items-center gap-4 text-xs">
+                <span class="inline-flex items-center gap-1.5 text-slate-600"><span class="w-2.5 h-2.5 rounded-sm bg-slate-800"></span>Normal AI (Est.)</span>
+                <span class="inline-flex items-center gap-1.5 text-slate-600"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span>EcoCache (Est.)</span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-8 gap-2 sm:gap-3 items-end h-52 pt-4 border-b border-slate-200">
+              ${series.map(b => {
+                const stdPct = Math.max(6, Math.round((b.stdWh / maxStdWh) * 100));
+                const ecoPct = Math.max(4, Math.round((b.ecoWh / maxStdWh) * 100));
+                const saved = (b.stdWh - b.ecoWh).toFixed(1);
+                const tipHtml = `<div class='font-mono font-semibold text-emerald-400 mb-1'>${b.label} UTC</div><div>Normal AI: <strong>${b.stdWh} Wh</strong></div><div>EcoCache: <strong>${b.ecoWh} Wh</strong></div><div class='text-emerald-300 mt-0.5'>Saved: ${saved} Wh (Est.)</div>`;
+                return `
+                  <div data-tooltip="${escapeHtml(tipHtml)}" class="flex items-end justify-center gap-1 h-full cursor-pointer group">
+                    <div class="w-3 sm:w-4 bg-slate-800 group-hover:bg-slate-700 rounded-t transition-all" style="height: ${stdPct}%"></div>
+                    <div class="w-3 sm:w-4 bg-emerald-500 group-hover:bg-emerald-400 rounded-t transition-all" style="height: ${ecoPct}%"></div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+            <div class="grid grid-cols-8 gap-2 sm:gap-3 pt-2 text-center">
+              ${series.map(b => `<span class="text-[11px] font-mono text-slate-500">${b.label}</span>`).join('')}
+            </div>
+          </div>
+
+          <div class="lg:col-span-5 p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <h3 class="text-sm font-semibold text-slate-900">Per-Request Power Intensity Profile</h3>
+            <p class="text-xs text-slate-500">Modeled energy cost per single prompt by execution path:</p>
+
+            <div class="space-y-3 pt-1">
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div class="flex justify-between text-xs font-semibold">
+                  <span class="text-slate-900">Standard Uncached AI Inference</span>
+                  <span class="font-mono-num text-slate-800">0.330 Wh</span>
+                </div>
+                <div class="mt-2 w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                  <div class="h-full bg-slate-900 rounded-full" style="width: 100%"></div>
+                </div>
+                <div class="mt-1.5 text-[11px] text-slate-500">Full autoregressive GPU token generation on every request.</div>
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-emerald-50/50 border border-emerald-200">
+                <div class="flex justify-between text-xs font-semibold">
+                  <span class="text-emerald-900">L2 Semantic Cache Hit (pgvector)</span>
+                  <span class="font-mono-num text-emerald-700">0.004 Wh (-98.8%)</span>
+                </div>
+                <div class="mt-2 w-full h-2 rounded-full bg-emerald-100 overflow-hidden">
+                  <div class="h-full bg-emerald-500 rounded-full" style="width: 3%"></div>
+                </div>
+                <div class="mt-1.5 text-[11px] text-emerald-800">Sentence Transformer embedding + HNSW vector similarity search.</div>
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-emerald-50/50 border border-emerald-200">
+                <div class="flex justify-between text-xs font-semibold">
+                  <span class="text-emerald-900">L1 Exact Cache Hit (Redis)</span>
+                  <span class="font-mono-num text-emerald-700">0.001 Wh (-99.7%)</span>
+                </div>
+                <div class="mt-2 w-full h-2 rounded-full bg-emerald-100 overflow-hidden">
+                  <div class="h-full bg-emerald-600 rounded-full" style="width: 1.5%"></div>
+                </div>
+                <div class="mt-1.5 text-[11px] text-emerald-800">Sub-5ms in-memory SHA-256 key lookup.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * 8. SIDEBAR TAB: WATER & CARBON IMPACT (LIVE SYNCHRONIZED ESTIMATES)
+     * =========================================================================
+     */
+    function renderSustainabilityTab() {
+      const live = getLiveAggregatedMetrics();
+      const hist = DEMO_FIXTURE_DATA.environmentalHistory;
+      const maxWater = Math.max(0.001, ...hist.map(h => h.waterMl));
+      const estCo2KgAvoided = (live.energyKwhSaved * BENCHMARK_CONSTANTS.co2GramsPerWh).toFixed(3);
+
+      return `
+        <div class="p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200 flex items-start gap-3">
+          <div class="text-emerald-700 mt-0.5 shrink-0">${Icons.info}</div>
+          <div class="text-xs text-emerald-950 leading-relaxed">
+            <strong>Transparent Sustainability Accounting:</strong> Water consumption avoided (~1.15 mL per skipped inference call) and carbon emissions avoided (~0.385 kg CO₂e per kWh) are <strong>modeled estimates</strong> derived from documented data-center intensity averages.
+          </div>
+        </div>
+
+        <div class="grid md:grid-cols-3 gap-6">
+          <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">Estimated Water Avoided</span>
+              <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Estimate</span>
+            </div>
+            <div class="mt-3 text-3xl font-bold font-mono-num text-slate-900">${live.waterLitersSaved.toFixed(3)} <span class="text-base font-medium text-slate-500">Liters</span></div>
+            <p class="mt-2 text-xs text-slate-500">Modeled at ~1.15 mL indirect cooling water avoided per cache hit.</p>
+          </div>
+
+          <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">Estimated Carbon Avoided</span>
+              <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Estimate</span>
+            </div>
+            <div class="mt-3 text-3xl font-bold font-mono-num text-emerald-600">${estCo2KgAvoided} <span class="text-base font-medium text-slate-500">kg CO₂e</span></div>
+            <p class="mt-2 text-xs text-slate-500">Derived from ${live.energyKwhSaved.toFixed(3)} kWh avoided × 0.385 kg CO₂e/kWh.</p>
+          </div>
+
+          <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">Inference Calls Avoided</span>
+              <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">Live Total</span>
+            </div>
+            <div class="mt-3 text-3xl font-bold font-mono-num text-slate-900">${live.cacheHits.toLocaleString()}</div>
+            <p class="mt-2 text-xs text-slate-500">Total queries resolved without invoking Gemini API.</p>
+          </div>
+        </div>
+
+        <div class="grid lg:grid-cols-12 gap-6">
+          <div class="lg:col-span-7 p-6 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between mb-6">
+              <div>
+                <h3 class="text-sm font-semibold text-slate-900">7-Day Estimated Cooling Water Avoided (mL)</h3>
+                <p class="text-xs text-slate-500">Hover bars to view daily avoided inference calls</p>
+              </div>
+              <span class="text-xs font-mono text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">${state.backendMode === 'live' ? 'Live Data' : 'Sandbox Fixture'}</span>
+            </div>
+
+            <div class="grid grid-cols-7 gap-3 items-end h-48 pt-4 border-b border-slate-200">
+              ${hist.map(day => {
+                const pct = Math.round((day.waterMl / maxWater) * 100);
+                const tipHtml = `<div class='font-mono font-semibold text-emerald-400 mb-1'>${day.day}</div><div>Water Avoided: <strong>~${day.waterMl} mL</strong></div><div>Calls Avoided: <strong>${day.avoidedCalls.toLocaleString()}</strong></div>`;
+                return `
+                  <div data-tooltip="${escapeHtml(tipHtml)}" class="flex flex-col items-center h-full justify-end cursor-pointer">
+                    <span class="text-[10px] font-mono-num text-slate-500 mb-1">${day.waterMl}</span>
+                    <div class="w-full max-w-[40px] bg-emerald-500 hover:bg-emerald-400 rounded-t-lg transition-all" style="height: ${pct}%"></div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+            <div class="grid grid-cols-7 gap-3 pt-2 text-center">
+              ${hist.map(d => `<span class="text-xs font-mono text-slate-600">${d.day}</span>`).join('')}
+            </div>
+          </div>
+
+          <div class="lg:col-span-5 p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
+            <h3 class="text-sm font-semibold text-slate-900">Documented Formulas</h3>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+              <strong class="text-slate-900 block mb-0.5">Water Savings Estimate</strong>
+              <span class="font-mono text-[11px]">Est_Water_mL = Cache_Hits × 1.15 mL</span>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+              <strong class="text-slate-900 block mb-0.5">Carbon Emissions Estimate</strong>
+              <span class="font-mono text-[11px]">Est_CO2e_kg = Est_Energy_kWh × 0.385</span>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 leading-relaxed">
+              Actual water and carbon intensity depend on regional grid mix and data-center Water Usage Effectiveness (WUE).
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * 9. SIDEBAR TAB: CACHE PERFORMANCE (LIVE SYNCHRONIZED REDIS + PGVECTOR)
+     * =========================================================================
+     */
+    function renderCacheAnalyticsTab() {
+      const a = DEMO_FIXTURE_DATA.analytics;
+      const live = getLiveAggregatedMetrics();
+      const maxBucket = Math.max(1, ...a.similarityDistribution.map(x => x.count));
+
+      return `
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="text-xs font-medium text-slate-500">Total Cache Entries</div>
+            <div class="mt-2 text-2xl font-bold font-mono-num text-slate-900">${live.totalCacheEntries.toLocaleString()}</div>
+            <div class="mt-1 text-xs text-slate-400">Redis + Supabase pgvector</div>
+          </div>
+
+          <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="text-xs font-medium text-slate-500">Overall Hit / Miss Rate</div>
+            <div class="mt-2 text-2xl font-bold font-mono-num text-emerald-600">${live.cacheHitRate}% <span class="text-sm font-normal text-slate-400">/ ${live.cacheMissRate}%</span></div>
+            <div class="mt-1 text-xs text-slate-400">Combined L1 + L2 hit ratio</div>
+          </div>
+
+          <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="text-xs font-medium text-slate-500">Avg. Cosine Similarity</div>
+            <div class="mt-2 text-2xl font-bold font-mono-num text-slate-900">${a.avgSimilarityScore.toFixed(3)}</div>
+            <div class="mt-1 text-xs text-slate-400">Threshold ≥ ${state.similarityThreshold.toFixed(2)}</div>
+          </div>
+
+          <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="text-xs font-medium text-slate-500">Blended Latency</div>
+            <div class="mt-2 text-2xl font-bold font-mono-num text-slate-900">${a.avgResponseTimeMs} ms</div>
+            <div class="mt-1 text-xs text-emerald-600">~67% faster than uncached</div>
+          </div>
+        </div>
+
+        <div class="grid lg:grid-cols-2 gap-6">
+          <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="flex items-center justify-between">
+              <div>
+                <span class="text-[11px] font-mono uppercase px-2 py-0.5 rounded bg-slate-900 text-white">Tier 1 · L1 Memory</span>
+                <h3 class="mt-2 text-base font-semibold text-slate-900">Local Redis Exact Cache</h3>
+              </div>
+              <div class="text-right">
+                <div class="text-xl font-bold font-mono-num text-emerald-600">${a.redisAvgLatencyMs} ms</div>
+                <div class="text-xs text-slate-400">Avg. lookup</div>
+              </div>
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              Deterministic SHA-256 prompt keys return identical queries immediately without invoking embedding models.
+            </p>
+            <div class="grid grid-cols-2 gap-3">
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div class="text-xs text-slate-500">Resolved L1 Hits</div>
+                <div class="mt-1 font-semibold font-mono-num text-slate-900">${live.redisHits.toLocaleString()}</div>
+              </div>
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div class="text-xs text-slate-500">Traffic Share</div>
+                <div class="mt-1 font-semibold font-mono-num text-emerald-700">${live.redisHitShare}%</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="flex items-center justify-between">
+              <div>
+                <span class="text-[11px] font-mono uppercase px-2 py-0.5 rounded bg-emerald-600 text-white">Tier 2 · Vector Store</span>
+                <h3 class="mt-2 text-base font-semibold text-slate-900">Supabase pgvector Semantic Cache</h3>
+              </div>
+              <div class="text-right">
+                <div class="text-xl font-bold font-mono-num text-emerald-600">${a.semanticAvgLatencyMs} ms</div>
+                <div class="text-xs text-slate-400">Avg. HNSW search</div>
+              </div>
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              Sentence Transformers encode paraphrased prompts and match existing responses via cosine similarity.
+            </p>
+            <div class="grid grid-cols-2 gap-3">
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div class="text-xs text-slate-500">Stored Embeddings</div>
+                <div class="mt-1 font-semibold font-mono-num text-slate-900">${live.semanticEntries.toLocaleString()}</div>
+              </div>
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div class="text-xs text-slate-500">Traffic Share</div>
+                <div class="mt-1 font-semibold font-mono-num text-emerald-700">${live.semanticHitShare}%</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm">
+          <h3 class="text-sm font-semibold text-slate-900">Cosine Similarity Score Distribution</h3>
+          <p class="text-xs text-slate-500 mt-0.5">Prompt similarity distribution relative to threshold (≥ ${state.similarityThreshold.toFixed(2)})</p>
+          <div class="mt-5 space-y-4">
+            ${a.similarityDistribution.map(row => {
+              const widthPct = Math.round((row.count / maxBucket) * 100);
+              const isMiss = row.range.includes('Miss');
+              return `
+                <div>
+                  <div class="flex items-center justify-between text-xs mb-1.5">
+                    <div>
+                      <span class="font-mono font-semibold text-slate-800">${row.range}</span>
+                      <span class="ml-2 text-slate-500">${row.tier}</span>
+                    </div>
+                    <span class="font-mono-num text-slate-700">${row.count.toLocaleString()} reqs</span>
+                  </div>
+                  <div class="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                    <div class="h-full rounded-full ${isMiss ? 'bg-slate-700' : 'bg-emerald-500'}" style="width: ${widthPct}%"></div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * 10. SIDEBAR TAB: PROMPT HISTORY (ADAPTS TO BASIC VS PROFESSIONAL MODE)
+     * =========================================================================
+     */
+    function renderRequestsTab() {
+      const isBasic = state.uiExperienceMode === 'basic';
+
+      let filtered = DEMO_FIXTURE_DATA.requests.filter(r => {
+        const matchesSearch = !state.reqSearch ||
+          r.prompt.toLowerCase().includes(state.reqSearch.toLowerCase()) ||
+          r.id.toLowerCase().includes(state.reqSearch.toLowerCase());
+        const matchesStatus = isBasic || state.reqStatusFilter === 'ALL' || r.status === state.reqStatusFilter;
+        const matchesProvider = isBasic || state.reqProviderFilter === 'ALL' || r.provider === state.reqProviderFilter;
+        return matchesSearch && matchesStatus && matchesProvider;
+      });
+
+      filtered = [...filtered].sort((a, b) => {
+        if (state.reqSortBy === 'latency_asc') return a.latencyMs - b.latencyMs;
+        if (state.reqSortBy === 'latency_desc') return b.latencyMs - a.latencyMs;
+        if (state.reqSortBy === 'timestamp_asc') return a.timestamp.localeCompare(b.timestamp);
+        return b.timestamp.localeCompare(a.timestamp);
+      });
+
+      const totalPages = Math.max(1, Math.ceil(filtered.length / state.reqPerPage));
+      if (state.reqPage > totalPages) state.reqPage = totalPages;
+      const startIdx = (state.reqPage - 1) * state.reqPerPage;
+      const pageItems = filtered.slice(startIdx, startIdx + state.reqPerPage);
+      const cellPad = state.compactTables ? 'py-2 px-3' : 'py-3.5 px-4';
+
+      return `
+        <div class="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
+          <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-col lg:flex-row gap-3 justify-between bg-slate-50/60">
+            <div class="flex-1 max-w-md">
+              <label for="reqSearchInput" class="sr-only">Search prompts</label>
+              <input id="reqSearchInput" type="text" value="${escapeHtml(state.reqSearch)}" placeholder="${isBasic ? 'Search previous questions...' : 'Search prompt or Request ID...'}" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            </div>
+
+            ${!isBasic ? `
+              <div class="flex flex-wrap items-center gap-2.5">
+                <select id="reqStatusSelect" aria-label="Filter by cache status" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-medium text-slate-700">
+                  <option value="ALL" ${state.reqStatusFilter === 'ALL' ? 'selected' : ''}>Status: All</option>
+                  <option value="HIT" ${state.reqStatusFilter === 'HIT' ? 'selected' : ''}>Cache HIT</option>
+                  <option value="MISS" ${state.reqStatusFilter === 'MISS' ? 'selected' : ''}>Cache MISS</option>
+                </select>
+
+                <select id="reqProviderSelect" aria-label="Filter by provider" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-medium text-slate-700">
+                  <option value="ALL" ${state.reqProviderFilter === 'ALL' ? 'selected' : ''}>Provider: All</option>
+                  <option value="EcoCache" ${state.reqProviderFilter === 'EcoCache' ? 'selected' : ''}>EcoCache</option>
+                  <option value="Gemini" ${state.reqProviderFilter === 'Gemini' ? 'selected' : ''}>Gemini</option>
+                </select>
+
+                <select id="reqSortSelect" aria-label="Sort requests" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-medium text-slate-700">
+                  <option value="timestamp_desc" ${state.reqSortBy === 'timestamp_desc' ? 'selected' : ''}>Newest First</option>
+                  <option value="timestamp_asc" ${state.reqSortBy === 'timestamp_asc' ? 'selected' : ''}>Oldest First</option>
+                  <option value="latency_asc" ${state.reqSortBy === 'latency_asc' ? 'selected' : ''}>Fastest Latency</option>
+                  <option value="latency_desc" ${state.reqSortBy === 'latency_desc' ? 'selected' : ''}>Slowest Latency</option>
+                </select>
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 bg-slate-50 text-[11px] font-mono uppercase text-slate-500">
+                  ${!isBasic ? `<th class="${cellPad}">Request ID</th>` : ''}
+                  <th class="${cellPad}">Prompt</th>
+                  ${isBasic ? `<th class="${cellPad}">Answer Preview</th>` : ''}
+                  ${!isBasic ? `
+                    <th class="${cellPad}">Status</th>
+                    <th class="${cellPad} text-right">EcoCache Power</th>
+                    <th class="${cellPad} text-right">Normal AI Est.</th>
+                    <th class="${cellPad} text-right">Latency</th>
+                  ` : `<th class="${cellPad} text-right">Action</th>`}
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 text-sm">
+                ${pageItems.length === 0 ? `
+                  <tr><td colspan="6" class="py-12 text-center text-sm text-slate-500">No requests match your search.</td></tr>
+                ` : pageItems.map(r => {
+                  const isHit = r.status === 'HIT';
+                  if (isBasic) {
+                    return `
+                      <tr class="hover:bg-slate-50 transition">
+                        <td class="${cellPad} text-slate-900 font-medium max-w-xs truncate">${escapeHtml(r.prompt)}</td>
+                        <td class="${cellPad} text-slate-500 text-xs max-w-md truncate">${escapeHtml(r.responsePreview)}</td>
+                        <td class="${cellPad} text-right whitespace-nowrap">
+                          <button data-rerun-prompt="${escapeHtml(r.prompt)}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-medium transition">
+                            <span>Ask Again</span>
+                            ${Icons.arrowRight}
+                          </button>
+                        </td>
+                      </tr>
+                    `;
+                  }
+                  return `
+                    <tr data-inspect-req="${r.id}" class="hover:bg-slate-50 cursor-pointer transition">
+                      <td class="${cellPad} font-mono text-xs text-slate-600 whitespace-nowrap">${r.id}</td>
+                      <td class="${cellPad} text-slate-800 max-w-sm truncate">${escapeHtml(r.prompt)}</td>
+                      <td class="${cellPad} whitespace-nowrap">
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${isHit ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">
+                          <span class="w-1.5 h-1.5 rounded-full ${isHit ? 'bg-emerald-500' : 'bg-amber-500'}"></span>
+                          ${r.status}
+                        </span>
+                      </td>
+                      <td class="${cellPad} text-right font-mono-num text-xs text-emerald-700 font-semibold whitespace-nowrap">${r.ecoPowerWh.toFixed(3)} Wh</td>
+                      <td class="${cellPad} text-right font-mono-num text-xs text-slate-500 whitespace-nowrap">${r.stdPowerWh.toFixed(3)} Wh</td>
+                      <td class="${cellPad} text-right font-mono-num text-xs whitespace-nowrap ${isHit ? 'text-emerald-700 font-semibold' : 'text-slate-700'}">${r.latencyMs} ms</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="px-5 py-3.5 border-t border-slate-200 bg-slate-50/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
+            <div>
+              Showing <span class="font-semibold text-slate-900">${filtered.length === 0 ? 0 : startIdx + 1}</span>–<span class="font-semibold text-slate-900">${Math.min(startIdx + state.reqPerPage, filtered.length)}</span> of <span class="font-semibold text-slate-900">${filtered.length}</span> prompts${isBasic ? '' : ' (click row for detail drawer)'}
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="prevPageBtn" ${state.reqPage <= 1 ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 font-medium">Previous</button>
+              <span class="font-mono px-2">Page ${state.reqPage} / ${totalPages}</span>
+              <button id="nextPageBtn" ${state.reqPage >= totalPages ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 font-medium">Next</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * 11. SIDEBAR TAB: SYSTEM SETTINGS
+     * =========================================================================
+     */
+    function renderSettingsTab() {
+      return `
+        <div class="grid lg:grid-cols-12 gap-6">
+          <div class="lg:col-span-7 space-y-6">
+            <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+              <div>
+                <h2 class="text-sm font-semibold text-slate-900">FastAPI Backend Integration</h2>
+                <p class="text-xs text-slate-500 mt-0.5">Matches <code class="font-mono text-slate-700">NEXT_PUBLIC_API_BASE_URL</code> in frontend environment configuration.</p>
+              </div>
+
+              <div class="space-y-3">
+                <div>
+                  <label for="settingsApiUrlInput" class="block text-xs font-medium text-slate-700 mb-1">FastAPI Base URL</label>
+                  <div class="flex gap-2">
+                    <input id="settingsApiUrlInput" type="text" value="${escapeHtml(state.apiBaseUrl)}" class="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 font-mono text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                    <button id="saveApiUrlBtn" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition">Save</button>
+                  </div>
+                </div>
+
+                <div>
+                  <label for="settingsEndpointInput" class="block text-xs font-medium text-slate-700 mb-1">Prompt Endpoint Path</label>
+                  <input id="settingsEndpointInput" type="text" value="${escapeHtml(state.queryEndpointPath)}" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 font-mono text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+                <strong>Security Guarantee:</strong> Gemini API keys, Redis credentials, and Supabase database secrets stay exclusively on the Python FastAPI server.
+              </div>
+            </div>
+
+            <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+              <h2 class="text-sm font-semibold text-slate-900">Semantic Cache &amp; Session Controls</h2>
+              <div>
+                <div class="flex justify-between text-xs mb-1.5">
+                  <label for="thresholdSlider" class="font-medium text-slate-700">Cosine Similarity Threshold</label>
+                  <span class="font-mono-num font-semibold text-emerald-700">${state.similarityThreshold.toFixed(2)}</span>
+                </div>
+                <input id="thresholdSlider" type="range" min="0.75" max="0.99" step="0.01" value="${state.similarityThreshold}" class="w-full accent-emerald-600 cursor-pointer" />
+              </div>
+
+              <div class="pt-2 border-t border-slate-100 flex items-center justify-between">
+                <div>
+                  <div class="text-xs font-medium text-slate-800">Reset Session Power &amp; Chat</div>
+                  <div class="text-[11px] text-slate-500">Clears current prompt thread and resets live session metrics</div>
+                </div>
+                <button id="resetSessionBtn" class="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-medium text-slate-700">
+                  Reset Session
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="lg:col-span-5">
+            <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
+              <h2 class="text-sm font-semibold text-slate-900">Subsystem Architecture</h2>
+              ${[
+                { name: 'FastAPI Gateway', detail: state.apiBaseUrl, status: state.backendMode === 'live' ? 'Live FastAPI Active' : 'Local Sandbox Mode', color: state.backendMode === 'live' ? 'bg-emerald-500' : 'bg-amber-400' },
+                { name: 'Redis Exact Cache (L1)', detail: '~0.001 Wh / lookup (Est.)', status: 'Backend Managed', color: 'bg-emerald-500' },
+                { name: 'Supabase pgvector (L2)', detail: '~0.004 Wh / HNSW search (Est.)', status: 'Backend Managed', color: 'bg-emerald-500' },
+                { name: 'Gemini API Provider', detail: '~0.330 Wh / inference (Est.)', status: 'Server-Side Only', color: 'bg-emerald-500' },
+              ].map(svc => `
+                <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
+                  <div class="min-w-0">
+                    <div class="text-xs font-semibold text-slate-900">${svc.name}</div>
+                    <div class="text-[11px] font-mono text-slate-500 truncate">${escapeHtml(svc.detail)}</div>
+                  </div>
+                  <span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 shrink-0">
+                    <span class="w-2 h-2 rounded-full ${svc.color}"></span>
+                    ${svc.status}
+                  </span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * 12. PROMPT EXECUTION ENGINE (LIVE FASTAPI + ABORTCONTROLLER + SANDBOX)
+     * Synchronizes live session metrics across all sidebar views on every query.
+     * =========================================================================
+     */
+    function cancelActivePrompt() {
+      if (state.activeAbortController) {
+        state.activeAbortController.abort();
+        state.activeAbortController = null;
+      }
+      state.promptLoading = false;
+      state.loadingStageText = '';
+      showToast('Request cancelled.');
+      render();
+    }
+
+    async function handlePromptSubmit(overridePrompt) {
+      const promptText = (typeof overridePrompt === 'string' ? overridePrompt : state.promptInput).trim();
+      if (!promptText || state.promptLoading) return;
+
+      state.promptInput = '';
+      state.liveBackendError = null;
+      state.chatMessages.push({
+        id: 'msg_' + Date.now(),
+        role: 'user',
+        content: promptText,
+      });
+
+      const controller = new AbortController();
+      state.activeAbortController = controller;
+      state.promptLoading = true;
+      state.loadingStageText = 'Checking L1 Redis exact cache...';
+      render();
+
+      const normalizedKey = promptText.toLowerCase().replace(/\s+/g, ' ');
+
+      if (state.backendMode === 'live') {
+        const baseUrl = state.apiBaseUrl.replace(/\/+$/, '');
+        const path = state.queryEndpointPath.startsWith('/') ? state.queryEndpointPath : `/${state.queryEndpointPath}`;
+        const started = performance.now();
+
+        const stageTimer1 = setTimeout(() => {
+          if (state.promptLoading) {
+            state.loadingStageText = 'Searching L2 pgvector semantic index...';
+            render();
+          }
+        }, 220);
+
+        const stageTimer2 = setTimeout(() => {
+          if (state.promptLoading) {
+            state.loadingStageText = 'Forwarding cache miss to Gemini API...';
+            render();
+          }
+        }, 550);
+
+        try {
+          const response = await fetch(`${baseUrl}${path}`, {
+            method: 'POST',
+            signal: controller.signal,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              prompt: promptText,
+              similarity_threshold: state.similarityThreshold,
+            }),
+          });
+
+          clearTimeout(stageTimer1);
+          clearTimeout(stageTimer2);
+
+          const elapsed = Math.round(performance.now() - started);
+          const data = await response.json().catch(() => null);
+
+          if (!response.ok) {
+            throw new Error((data && (data.detail || data.message)) || `HTTP ${response.status} ${response.statusText}`);
+          }
+
+          const isHit = Boolean(data?.cache_hit || data?.cacheStatus === 'HIT' || data?.status === 'HIT');
+          const tier = data?.cache_tier || data?.tier || (isHit ? 'PGVECTOR_SEMANTIC' : 'GEMINI');
+          const ecoWh = isHit
+            ? (String(tier).toUpperCase().includes('REDIS') ? BENCHMARK_CONSTANTS.redisCacheWhPerQuery : BENCHMARK_CONSTANTS.semanticCacheWhPerQuery)
+            : BENCHMARK_CONSTANTS.standardAiWhPerQuery;
+          const stdWh = BENCHMARK_CONSTANTS.standardAiWhPerQuery;
+
+          state.activeAbortController = null;
+          recordPromptTelemetry(
+            promptText,
+            isHit,
+            tier,
+            data?.response_time_ms ?? elapsed,
+            data?.similarity_score ?? null,
+            ecoWh,
+            stdWh,
+            data?.response || data?.answer || JSON.stringify(data, null, 2),
+            false,
+            data || {}
+          );
+          await loadLiveData();
+        } catch (err) {
+          clearTimeout(stageTimer1);
+          clearTimeout(stageTimer2);
+          state.activeAbortController = null;
+          state.promptLoading = false;
+          state.loadingStageText = '';
+          if (err && err.name !== 'AbortError') {
+            state.liveBackendError = err instanceof Error ? err.message : 'Network error connecting to FastAPI.';
+          }
+          render();
+        }
+        return;
+      }
+
+      // Local Sandbox Mode (explicitly badged as Sandbox Simulation)
+      const wait = (ms) => new Promise((resolve, reject) => {
+        const t = setTimeout(resolve, ms);
+        controller.signal.addEventListener('abort', () => {
+          clearTimeout(t);
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
+      });
+
+      try {
+        await wait(140);
+
+        // 1. Check if user already asked this exact prompt in current session -> L1 Redis Hit
+        if (state.sessionPromptMemory[normalizedKey]) {
+          const prev = state.sessionPromptMemory[normalizedKey];
+          state.activeAbortController = null;
+          recordPromptTelemetry(
+            promptText,
+            true,
+            'L1 Redis Exact Cache',
+            3,
+            1.000,
+            BENCHMARK_CONSTANTS.redisCacheWhPerQuery,
+            BENCHMARK_CONSTANTS.standardAiWhPerQuery,
+            prev.answer,
+            true,
+            { cache_status: 'HIT', cache_tier: 'REDIS_EXACT', similarity_score: 1.0, response_time_ms: 3, is_sandbox_simulation: true }
+          );
+          return;
+        }
+
+        state.loadingStageText = 'Searching L2 pgvector semantic index...';
+        render();
+        await wait(180);
+
+        // 2. Check semantic keyword overlap against Sandbox knowledge base -> L2 pgvector Hit
+        const words = normalizedKey.split(/[^a-z0-9-]+/).filter(w => w.length > 3);
+        let bestMatch = null;
+        let bestOverlap = 0;
+
+        for (const entry of DEMO_FIXTURE_DATA.knowledgeBase) {
+          const overlap = entry.keywords.filter(kw => words.some(w => w.includes(kw) || kw.includes(w))).length;
+          if (overlap > bestOverlap) {
+            bestOverlap = overlap;
+            bestMatch = entry;
+          }
+        }
+
+        if (bestMatch && bestOverlap >= 1) {
+          const isRedis = bestMatch.tier === 'REDIS_EXACT';
+          const ecoWh = isRedis ? BENCHMARK_CONSTANTS.redisCacheWhPerQuery : BENCHMARK_CONSTANTS.semanticCacheWhPerQuery;
+          state.sessionPromptMemory[normalizedKey] = { answer: bestMatch.answer };
+          state.activeAbortController = null;
+
+          recordPromptTelemetry(
+            promptText,
+            true,
+            isRedis ? 'L1 Redis Exact Cache' : 'L2 pgvector Semantic Cache',
+            bestMatch.latencyMs,
+            bestMatch.similarity,
+            ecoWh,
+            BENCHMARK_CONSTANTS.standardAiWhPerQuery,
+            bestMatch.answer,
+            true,
+            { cache_status: 'HIT', cache_tier: bestMatch.tier, similarity_score: bestMatch.similarity, response_time_ms: bestMatch.latencyMs, is_sandbox_simulation: true }
+          );
+          return;
+        }
+
+        // 3. Otherwise -> Cache Miss (Sandbox simulation)
+        state.loadingStageText = 'Cache miss — simulating Gemini inference...';
+        render();
+        await wait(260);
+
+        const freshAnswer = `Here is a structured response for "${promptText}":\n\n• Because no existing vector exceeded the ${state.similarityThreshold.toFixed(2)} cosine similarity threshold, EcoCache routed this prompt to LLM inference.\n• This response is now stored in the session cache—send the exact same prompt again to observe an L1 Redis hit (~0.001 Wh instead of 0.330 Wh).`;
+        state.sessionPromptMemory[normalizedKey] = { answer: freshAnswer };
+        state.activeAbortController = null;
+
+        recordPromptTelemetry(
+          promptText,
+          false,
+          'Gemini Inference',
+          860,
+          0.792,
+          BENCHMARK_CONSTANTS.standardAiWhPerQuery,
+          BENCHMARK_CONSTANTS.standardAiWhPerQuery,
+          freshAnswer,
+          true,
+          { cache_status: 'MISS', cache_tier: 'NONE', highest_similarity_seen: 0.792, response_time_ms: 860, stored_in_cache: true, is_sandbox_simulation: true }
+        );
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    function recordPromptTelemetry(promptText, isHit, tierLabel, latencyMs, similarity, ecoWh, stdWh, answerText, isSandbox, rawPayload) {
+      state.promptLoading = false;
+      state.loadingStageText = '';
+
+      // Update live session power & tier stats
+      state.sessionStats.promptsCount += 1;
+      if (isHit) {
+        state.sessionStats.cacheHits += 1;
+        if (String(tierLabel).toLowerCase().includes('redis')) {
+          state.sessionStats.redisHits += 1;
+        } else {
+          state.sessionStats.semanticHits += 1;
+        }
+        state.sessionStats.waterSavedMl += BENCHMARK_CONSTANTS.waterMlPerInference;
+      } else {
+        state.sessionStats.cacheMisses += 1;
+      }
+      state.sessionStats.ecoPowerUsedWh += ecoWh;
+      state.sessionStats.standardAiPowerWh += stdWh;
+
+      // Prepend to request history table so user sees their own prompts immediately
+      DEMO_FIXTURE_DATA.requests.unshift({
+        id: 'req_' + Math.random().toString(16).slice(2, 10),
+        prompt: promptText,
+        status: isHit ? 'HIT' : 'MISS',
+        tier: isHit ? (String(tierLabel).toLowerCase().includes('redis') ? 'REDIS_EXACT' : 'PGVECTOR_SEMANTIC') : 'NONE',
+        similarity: similarity ?? 0.79,
+        provider: isHit ? 'EcoCache' : 'Gemini',
+        latencyMs,
+        timestamp: new Date().toISOString().replace('T', ' ').slice(0, 19),
+        ecoPowerWh: ecoWh,
+        stdPowerWh: stdWh,
+        estWaterMl: isHit ? BENCHMARK_CONSTANTS.waterMlPerInference : 0,
+        responsePreview: answerText,
+        metadata: rawPayload || { tier: tierLabel, threshold: state.similarityThreshold, is_sandbox: isSandbox }
+      });
+
+      state.chatMessages.push({
+        id: 'msg_' + Date.now() + '_ai',
+        role: 'assistant',
+        content: answerText,
+        telemetry: {
+          cacheStatus: isHit ? 'HIT' : 'MISS',
+          tierLabel,
+          latencyMs,
+          similarity,
+          ecoPowerWh: ecoWh,
+          stdPowerWh: stdWh,
+          isSandbox,
+          rawPayload,
+        }
+      });
+
+      render();
+      const scrollArea = document.getElementById('chatScrollArea');
+      if (scrollArea) {
+        scrollArea.scrollTop = scrollArea.scrollHeight;
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 13. MAIN RENDER & EVENT BINDING
+     * =========================================================================
+     */
+    function render() {
+      const app = document.getElementById('app');
+      app.innerHTML = state.viewMode === 'landing' ? renderLandingPage() : renderAppShell();
+      bindEvents();
+    }
+
+    function bindEvents() {
+      // Landing Page launch buttons
+      document.querySelectorAll('[data-launch-mode]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.uiExperienceMode = btn.getAttribute('data-launch-mode');
+          state.viewMode = 'app';
+          state.activeTab = 'prompt';
+          render();
+        });
+      });
+
+      const openLandingBtn = document.getElementById('openLandingBtn');
+      if (openLandingBtn) {
+        openLandingBtn.addEventListener('click', () => {
+          state.viewMode = 'landing';
+          render();
+        });
+      }
+
+      // Basic / Professional Experience Toggle
+      document.querySelectorAll('[data-ui-mode]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.uiExperienceMode = btn.getAttribute('data-ui-mode');
+          showToast(state.uiExperienceMode === 'basic' ? 'Switched to Basic Mode (clean answers)' : 'Switched to Professional Mode (full telemetry)');
+          render();
+        });
+      });
+
+      // Sidebar Category Tab Navigation
+      document.querySelectorAll('[data-tab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeTab = btn.getAttribute('data-tab');
+          state.mobileSidebarOpen = false;
+          render();
+        });
+      });
+
+      // Collapsible Sidebar Session Power Drawer
+      const toggleSessionBtn = document.getElementById('toggleSidebarSessionBtn');
+      if (toggleSessionBtn) {
+        toggleSessionBtn.addEventListener('click', () => {
+          state.sidebarSessionExpanded = !state.sidebarSessionExpanded;
+          render();
+        });
+      }
+
+      // New Prompt button
+      const newPromptBtn = document.getElementById('newPromptSessionBtn');
+      if (newPromptBtn) {
+        newPromptBtn.addEventListener('click', () => {
+          state.activeTab = 'prompt';
+          state.chatMessages = [];
+          state.liveBackendError = null;
+          state.mobileSidebarOpen = false;
+          render();
+        });
+      }
+
+      // Backend Mode Toggle (Local Sandbox vs Live FastAPI)
+      document.querySelectorAll('[data-backend-mode]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.backendMode = btn.getAttribute('data-backend-mode');
+          if (state.backendMode === 'live') loadLiveData(); else useFixtures();
+          state.liveBackendError = null;
+          showToast(state.backendMode === 'live' ? `Live FastAPI Mode (${state.apiBaseUrl})` : 'Local Sandbox Mode');
+          render();
+        });
+      });
+
+      // Mobile Sidebar Toggle
+      const openMobileBtn = document.getElementById('openMobileSidebarBtn');
+      if (openMobileBtn) {
+        openMobileBtn.addEventListener('click', () => {
+          state.mobileSidebarOpen = true;
+          render();
+        });
+      }
+      const mobileBackdrop = document.getElementById('mobileSidebarBackdrop');
+      if (mobileBackdrop) {
+        mobileBackdrop.addEventListener('click', () => {
+          state.mobileSidebarOpen = false;
+          render();
+        });
+      }
+
+      // Main AI Prompt Input, Send & Cancel
+      const mainPromptTextarea = document.getElementById('mainPromptTextarea');
+      if (mainPromptTextarea) {
+        mainPromptTextarea.addEventListener('input', (e) => {
+          state.promptInput = e.target.value;
+        });
+        mainPromptTextarea.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            handlePromptSubmit();
+          }
+        });
+      }
+
+      const sendMainPromptBtn = document.getElementById('sendMainPromptBtn');
+      if (sendMainPromptBtn) {
+        sendMainPromptBtn.addEventListener('click', () => handlePromptSubmit());
+      }
+
+      const cancelPromptBtn = document.getElementById('cancelPromptBtn');
+      if (cancelPromptBtn) {
+        cancelPromptBtn.addEventListener('click', cancelActivePrompt);
+      }
+
+      // Expandable Raw JSON toggle on assistant messages
+      document.querySelectorAll('[data-toggle-json]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const msgId = btn.getAttribute('data-toggle-json');
+          state.expandedJsonIds[msgId] = !state.expandedJsonIds[msgId];
+          render();
+        });
+      });
+
+      // Quick sample prompt pills & Basic history re-run buttons
+      document.querySelectorAll('[data-quick-prompt], [data-rerun-prompt]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const prompt = btn.getAttribute('data-quick-prompt') || btn.getAttribute('data-rerun-prompt');
+          state.activeTab = 'prompt';
+          handlePromptSubmit(prompt);
+        });
+      });
+
+      // Inspect Request Row Modal
+      document.querySelectorAll('[data-inspect-req]').forEach(row => {
+        row.addEventListener('click', () => {
+          openRequestModal(row.getAttribute('data-inspect-req'));
+        });
+      });
+
+      // Interactive Hover Tooltips for Charts
+      const tooltip = document.getElementById('chartTooltip');
+      document.querySelectorAll('[data-tooltip]').forEach(el => {
+        el.addEventListener('mouseenter', (e) => {
+          tooltip.innerHTML = el.getAttribute('data-tooltip');
+          tooltip.classList.remove('hidden');
+          tooltip.style.left = Math.min(window.innerWidth - 190, e.clientX + 12) + 'px';
+          tooltip.style.top = Math.max(12, e.clientY - 64) + 'px';
+        });
+        el.addEventListener('mousemove', (e) => {
+          tooltip.style.left = Math.min(window.innerWidth - 190, e.clientX + 12) + 'px';
+          tooltip.style.top = Math.max(12, e.clientY - 64) + 'px';
+        });
+        el.addEventListener('mouseleave', () => {
+          tooltip.classList.add('hidden');
+        });
+      });
+
+      // Request History Filters & Pagination
+      const searchInput = document.getElementById('reqSearchInput');
+      if (searchInput) {
+        searchInput.addEventListener('input', (e) => {
+          state.reqSearch = e.target.value;
+          state.reqPage = 1;
+          render();
+          const updated = document.getElementById('reqSearchInput');
+          if (updated) {
+            updated.focus();
+            updated.setSelectionRange(updated.value.length, updated.value.length);
+          }
+        });
+      }
+
+      const statusSelect = document.getElementById('reqStatusSelect');
+      if (statusSelect) {
+        statusSelect.addEventListener('change', (e) => {
+          state.reqStatusFilter = e.target.value;
+          state.reqPage = 1;
+          render();
+        });
+      }
+
+      const providerSelect = document.getElementById('reqProviderSelect');
+      if (providerSelect) {
+        providerSelect.addEventListener('change', (e) => {
+          state.reqProviderFilter = e.target.value;
+          state.reqPage = 1;
+          render();
+        });
+      }
+
+      const sortSelect = document.getElementById('reqSortSelect');
+      if (sortSelect) {
+        sortSelect.addEventListener('change', (e) => {
+          state.reqSortBy = e.target.value;
+          render();
+        });
+      }
+
+      const prevPageBtn = document.getElementById('prevPageBtn');
+      if (prevPageBtn) {
+        prevPageBtn.addEventListener('click', () => {
+          if (state.reqPage > 1) {
+            state.reqPage--;
+            render();
+          }
+        });
+      }
+
+      const nextPageBtn = document.getElementById('nextPageBtn');
+      if (nextPageBtn) {
+        nextPageBtn.addEventListener('click', () => {
+          state.reqPage++;
+          render();
+        });
+      }
+
+      // Settings Events
+      const saveApiUrlBtn = document.getElementById('saveApiUrlBtn');
+      if (saveApiUrlBtn) {
+        saveApiUrlBtn.addEventListener('click', () => {
+          const urlInput = document.getElementById('settingsApiUrlInput');
+          const epInput = document.getElementById('settingsEndpointInput');
+          if (urlInput && urlInput.value.trim()) state.apiBaseUrl = urlInput.value.trim();
+          if (epInput && epInput.value.trim()) state.queryEndpointPath = epInput.value.trim();
+          showToast('FastAPI endpoint settings saved.');
+          render();
+        });
+      }
+
+      const thresholdSlider = document.getElementById('thresholdSlider');
+      if (thresholdSlider) {
+        thresholdSlider.addEventListener('input', (e) => {
+          state.similarityThreshold = parseFloat(e.target.value);
+          render();
+        });
+      }
+
+      const resetSessionBtn = document.getElementById('resetSessionBtn');
+      if (resetSessionBtn) {
+        resetSessionBtn.addEventListener('click', () => {
+          state.chatMessages = [];
+          state.sessionPromptMemory = {};
+          state.sessionStats = {
+            promptsCount: 0,
+            cacheHits: 0,
+            redisHits: 0,
+            semanticHits: 0,
+            cacheMisses: 0,
+            ecoPowerUsedWh: 0,
+            standardAiPowerWh: 0,
+            waterSavedMl: 0,
+          };
+          showToast('Session chat and live metrics reset.');
+          render();
+        });
+      }
+    }
+
+    // Live mode shows real backend metrics; sandbox mode shows the fixtures
+    const FIXTURE_SNAPSHOT = JSON.stringify(DEMO_FIXTURE_DATA);
+
+    function clearSessionStats() {
+      Object.keys(state.sessionStats).forEach(k => state.sessionStats[k] = 0);
+    }
+
+    function useFixtures() {
+      Object.assign(DEMO_FIXTURE_DATA, JSON.parse(FIXTURE_SNAPSHOT));
+      clearSessionStats();
+      render();
+    }
+
+    async function loadLiveData() {
+      try {
+        const res = await fetch(state.apiBaseUrl.replace(/\/+$/, '') + '/api/v1/dashboard');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (state.backendMode !== 'live') return;
+        Object.assign(DEMO_FIXTURE_DATA, data);
+        clearSessionStats(); // the backend totals already include this session
+        render();
+        const area = document.getElementById('chatScrollArea');
+        if (area) area.scrollTop = area.scrollHeight;
+      } catch (e) {
+        showToast('Backend not reachable. Is uvicorn running?');
+      }
+    }
+
+    // Initial render
+    render();
+    loadLiveData();
+  </script>
+</body>
+</html>
